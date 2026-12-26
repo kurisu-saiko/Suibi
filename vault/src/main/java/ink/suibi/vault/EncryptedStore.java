@@ -205,6 +205,10 @@ public final class EncryptedStore implements Store, Pictures {
 
   @Override
   public void replay(Receiver receiver) throws IOException {
+    scan(receiver, null);
+  }
+
+  private void scan(Receiver receiver, EncryptedStore target) throws IOException {
     if (loaded || key == null) throw new IllegalStateException();
     try (Storage.Access io = storage.open(false)) {
       long limit = io.size();
@@ -228,12 +232,16 @@ public final class EncryptedStore implements Store, Pictures {
           break;
         }
         try {
-          if (plain.length > 0 && plain[0] == BINARY) indexPicture(plain, end, context(n));
-          else receiver.receive(RecordCodec.decode(plain));
-        } catch (IOException unsupported) {
-          // An authenticated future schema must never be skipped and then overwritten.
-          readOnly = true;
-          break;
+          if (target != null) target.appendBytes(plain);
+          else
+            try {
+              if (plain.length > 0 && plain[0] == BINARY) indexPicture(plain, end, context(n));
+              else receiver.receive(RecordCodec.decode(plain));
+            } catch (IOException unsupported) {
+              // An authenticated future schema must never be skipped and then overwritten.
+              readOnly = true;
+              break;
+            }
         } finally {
           Arrays.fill(plain, (byte) 0);
         }
@@ -266,6 +274,28 @@ public final class EncryptedStore implements Store, Pictures {
       writeAndVerify(io, end, frame);
     }
     advance(end + frame.length, frame);
+  }
+
+  Storage source() {
+    return storage;
+  }
+
+  void copyInto(EncryptedStore target) throws IOException {
+    target.replay(
+        r -> {
+          throw new Conflict();
+        });
+    scan(null, target);
+    if (readOnly || end != target.end) throw new Conflict();
+  }
+
+  void checkSnapshot(Storage file) throws IOException {
+    if (!loaded || readOnly || key == null) throw new Conflict();
+    try (Storage.Access io = file.open(false)) {
+      if (io.size() != end
+          || !Arrays.equals(header, read(io, 0, HEADER))
+          || !Arrays.equals(lastTag, read(io, end - 16, 16))) throw new Conflict();
+    }
   }
 
   /** Emergency draft exists in process memory only, encrypted and bound to this vault. */

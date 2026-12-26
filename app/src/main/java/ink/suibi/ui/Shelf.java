@@ -8,12 +8,17 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import ink.suibi.domain.Book;
 import ink.suibi.domain.Record;
+import ink.suibi.library.ChapterIndex;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
 public final class Shelf extends Ui {
   public interface Actions {
     void appearance();
+
+    void changeKey();
+
+    void index(UUID section);
 
     void drawer();
 
@@ -36,13 +41,15 @@ public final class Shelf extends Ui {
   }
 
   private final Book book;
+  private final ChapterIndex chapters;
   private final Actions events;
   private final Photos photos;
   private final Map<UUID, Integer> offsets = new HashMap<>();
 
-  public Shelf(Activity a, Book book, Photos photos, Actions events) {
+  public Shelf(Activity a, Book book, Photos photos, ChapterIndex chapters, Actions events) {
     super(a);
     this.book = book;
+    this.chapters = chapters;
     this.photos = photos;
     this.events = events;
   }
@@ -91,6 +98,7 @@ public final class Shelf extends Ui {
   public View sections() {
     LinearLayout bar = bar("随笔", null);
     bar.addView(icon("menu", "切换分区", ACCENT, events::drawer), 0, lp(48, 48, 0));
+    if (!book.readOnly()) bar.addView(link("修改密钥", events::changeKey), lp(WRAP, 48, 0));
     TextView look = link("外观", events::appearance);
     look.setContentDescription("主题与壁纸");
     glyph(look, "palette", ACCENT, 21);
@@ -130,7 +138,7 @@ public final class Shelf extends Ui {
         name.setGravity(Gravity.CENTER_VERTICAL);
         name.setPadding(d(20), d(18), d(126), d(18));
         add(name, cut(headline(s.name, 21), 2));
-        add(name, small(s.count + " 篇随笔"), WRAP, 8);
+        add(name, small(s.count + " 篇随笔  ·  " + chapters.total(s.id) + " 字"), WRAP, 8);
         card.addView(name, new FrameLayout.LayoutParams(ALL, ALL));
         name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         ImageView arrow = new ImageView(a);
@@ -327,8 +335,20 @@ public final class Shelf extends Ui {
     }
     add(content, heading, WRAP, 8);
     List<Record> notes = book.list(section, trash);
-    add(content, small(trash ? "仅本分区可见，随笔不会自动清空" : notes.size() + " 篇随笔   ·   最近修改在前"), WRAP, 7);
+    LinearLayout details = row();
+    details.addView(
+        small(trash ? "仅本分区可见，随笔不会自动清空" : notes.size() + " 篇随笔   ·   最近修改在前"), lp(0, WRAP, 1));
+    if (!trash) details.addView(small("共 " + chapters.total(section) + " 字"));
+    add(content, details, WRAP, 7);
     if (!trash) {
+      LinearLayout nav = row();
+      TextView index = center(text("索引", 16, ACCENT, true));
+      glyph(index, "book", ACCENT, 21);
+      index.setContentDescription("分区索引");
+      action(index, CARD, LINE, 15, () -> events.index(section));
+      pad(index, 14, 0);
+      nav.addView(index, lp(0, 56, 1));
+      nav.addView(new Space(a), lp(11, 1, 0));
       LinearLayout entry = row();
       entry.setContentDescription("分区图谱");
       action(entry, CARD, LINE, 15, () -> events.diagrams(section, false));
@@ -340,7 +360,8 @@ public final class Shelf extends Ui {
       ImageView arrow = new ImageView(a);
       arrow.setImageDrawable(new Glyph("arrow", MUTED, d(18)));
       entry.addView(arrow, lp(27, 18, 0));
-      add(content, entry, 56, 16);
+      nav.addView(entry, lp(0, 56, 1.3f));
+      add(content, nav, WRAP, 16);
     }
     boolean custom = !trash && book.art(section) != null;
     if (custom)
@@ -394,6 +415,7 @@ public final class Shelf extends Ui {
         }
         LinearLayout bottom = row();
         bottom.addView(text(date.format(time), 12, MUTED, false), lp(0, WRAP, 1));
+        bottom.addView(small(chapters.summary(n).words + " 字"));
         if (trash && !book.readOnly())
           bottom.addView(link("恢复", () -> events.restore(section, n.id)));
         add(card, bottom, WRAP, 10);

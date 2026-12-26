@@ -10,6 +10,8 @@ import android.provider.DocumentsContract.Document;
 import android.system.ErrnoException;
 import android.system.Os;
 import ink.suibi.vault.Storage;
+import ink.suibi.vault.VaultDirectory;
+import ink.suibi.vault.VaultDirectory.Slot;
 import java.io.FileDescriptor;
 import java.io.IOException;
 
@@ -19,6 +21,7 @@ public final class FolderStorage implements Storage {
   public static final String NAME = "vault.enc";
   private final ContentResolver resolver;
   private final Uri document;
+  private final Directory directory;
 
   public static Intent picker() {
     return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -50,7 +53,7 @@ public final class FolderStorage implements Storage {
 
   public static class Missing extends IOException {}
 
-  private static Uri find(ContentResolver r, Uri tree) throws IOException {
+  private static Uri find(ContentResolver r, Uri tree, Slot slot) throws IOException {
     if (!local(tree)) throw new SecurityException();
     Uri children =
         DocumentsContract.buildChildDocumentsUriUsingTree(
@@ -67,7 +70,7 @@ public final class FolderStorage implements Storage {
             null)) {
       if (c == null) throw new IOException("Unavailable folder");
       while (c.moveToNext()) {
-        if (!NAME.equalsIgnoreCase(c.getString(1))) continue;
+        if (!slot.name.equalsIgnoreCase(c.getString(1))) continue;
         if (result != null || Document.MIME_TYPE_DIR.equals(c.getString(2)))
           throw new AlreadyExists();
         result = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0));
@@ -78,22 +81,69 @@ public final class FolderStorage implements Storage {
 
   public static FolderStorage choose(ContentResolver r, Uri tree, boolean create)
       throws IOException {
-    Uri file = find(r, tree);
-    if (create) {
-      if (file != null) throw new AlreadyExists();
-      Uri dir =
-          DocumentsContract.buildDocumentUriUsingTree(
-              tree, DocumentsContract.getTreeDocumentId(tree));
-      file = DocumentsContract.createDocument(r, dir, "application/octet-stream", NAME);
-      if (file == null || !file.equals(find(r, tree))) throw new IOException("Cannot create vault");
-    }
-    if (file == null) throw new Missing();
-    return new FolderStorage(r, file);
+    if (!local(tree)) throw new SecurityException();
+    Directory d = new Directory(r, tree);
+    d.recover();
+    if (create && d.exists(Slot.STAGING)) throw new AlreadyExists();
+    return d.file(Slot.CURRENT, create);
   }
 
-  private FolderStorage(ContentResolver resolver, Uri doc) {
-    this.resolver = resolver;
+  private static final class Directory implements VaultDirectory {
+    final ContentResolver resolver;
+    final Uri tree;
+
+    Directory(ContentResolver resolver, Uri tree) {
+      this.resolver = resolver;
+      this.tree = tree;
+    }
+
+    public boolean exists(Slot slot) throws IOException {
+      return find(resolver, tree, slot) != null;
+    }
+
+    public FolderStorage file(Slot slot, boolean create) throws IOException {
+      Uri file = find(resolver, tree, slot);
+      if (create) {
+        if (file != null) throw new AlreadyExists();
+        Uri dir =
+            DocumentsContract.buildDocumentUriUsingTree(
+                tree, DocumentsContract.getTreeDocumentId(tree));
+        file =
+            DocumentsContract.createDocument(resolver, dir, "application/octet-stream", slot.name);
+        if (file == null || !file.equals(find(resolver, tree, slot)))
+          throw new IOException("Cannot create vault");
+      }
+      if (file == null) throw new Missing();
+      return new FolderStorage(this, file);
+    }
+
+    public void move(Slot from, Slot to) throws IOException {
+      if (exists(to)) throw new AlreadyExists();
+      Uri doc = file(from, false).document;
+      Uri renamed = DocumentsContract.renameDocument(resolver, doc, to.name);
+      if (renamed == null || exists(from) || !exists(to)) throw new IOException("Cannot rename");
+    }
+
+    public void remove(Slot slot) throws IOException {
+      if (slot == Slot.CURRENT) throw new IOException("Cannot remove live vault");
+      if (!DocumentsContract.deleteDocument(resolver, file(slot, false).document) || exists(slot))
+        throw new IOException("Cannot clean up temporary file");
+    }
+  }
+
+  private FolderStorage(Directory d, Uri doc) {
+    this.directory = d;
+    this.resolver = d.resolver;
     this.document = doc;
+  }
+
+  public boolean hasTemporaryFiles() throws IOException {
+    return directory.exists(Slot.ORIGINAL) || directory.exists(Slot.STAGING);
+  }
+
+  @Override
+  public VaultDirectory directory() {
+    return directory;
   }
 
   @Override

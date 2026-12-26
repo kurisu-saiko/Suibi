@@ -29,7 +29,35 @@ final class DiagramCanvas extends View {
   private Diagram graph;
   private CanvasContent painter;
   private UUID selected;
-  private boolean canMove, fitPending = true;
+  private boolean canMove, fitPending = true, locatePending;
+
+  void locate() {
+    locatePending = true;
+    invalidate();
+  }
+
+  private void centerSelection() {
+    if (painter() instanceof TablePainter) {
+      int r = TablePainter.row(selected);
+      camera.center(
+          Math.min(painter().extent().width() / 2, getWidth() / (2 * density) - 8),
+          TablePainter.HEADER + (r + .5) * TablePainter.HEIGHT);
+    } else if (painter() instanceof ChartPainter) {
+      int i = graph.chart.indexOf(selected);
+      if (i < 0) return;
+      android.graphics.PointF point = ((ChartPainter) painter()).target(i);
+      camera.center(point.x, point.y);
+    } else if (graph.nodes.containsKey(selected)) {
+      Node node = graph.nodes.get(selected);
+      camera.center(node.x, node.y);
+    } else if (graph.edges.containsKey(selected)) {
+      Diagram.Edge link = graph.edges.get(selected);
+      Node from = graph.nodes.get(link.from), to = graph.nodes.get(link.to);
+      camera.center((from.x + to.x) / 2, (from.y + to.y) / 2);
+    }
+    reset();
+  }
+
   private Node held;
   private boolean dragged, pinched;
   private float downX, downY, previousX, previousY, span;
@@ -166,6 +194,10 @@ final class DiagramCanvas extends View {
                 painter().extent().height() / 2, getHeight() / (2 * density * camera.zoom()) - 10));
         changed();
       }
+    }
+    if (locatePending) {
+      locatePending = false;
+      if (selected != null) centerSelection();
     }
     float zoom = (float) camera.zoom();
     float cx = getWidth() / 2f, cy = getHeight() / 2f;

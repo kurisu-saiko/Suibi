@@ -6,6 +6,10 @@ import java.io.IOException;
 public interface Storage {
   Access open(boolean write) throws IOException;
 
+  default VaultDirectory directory() throws IOException {
+    throw new IOException("Storage cannot replace the vault");
+  }
+
   interface Access extends AutoCloseable {
     long size() throws IOException;
 

@@ -1,15 +1,14 @@
 package ink.suibi.ui;
 
 import android.app.Activity;
-import android.graphics.Typeface;
 import android.text.*;
-import android.text.method.PasswordTransformationMethod;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
+import ink.suibi.vault.Passphrases;
 
 /** Setup and unlock. The caller owns the passed char[] and must wipe it. */
-public final class Gate extends Ui {
+public final class Gate extends SecretForm {
   public interface Actions {
     void pick(boolean create);
 
@@ -111,32 +110,6 @@ public final class Gate extends Ui {
     return scroll(pane);
   }
 
-  private LinearLayout password(EditText input) {
-    LinearLayout holder = row();
-    holder.setBackground(shape(CARD, LINE, 16));
-    input.setInputType(
-        InputType.TYPE_CLASS_TEXT
-            | InputType.TYPE_TEXT_VARIATION_PASSWORD
-            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-    input.setTransformationMethod(PasswordTransformationMethod.getInstance());
-    input.setTypeface(Typeface.DEFAULT);
-    input.setLongClickable(false);
-    input.setPadding(d(15), 0, 0, 0);
-    holder.addView(input, lp(0, ALL, 1));
-    ImageView eye = icon("eye", "显示密钥", MUTED, () -> {});
-    eye.setOnClickListener(
-        v -> {
-          int pos = input.getSelectionStart();
-          boolean hidden = input.getTransformationMethod() != null;
-          input.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
-          eye.setImageDrawable(new Glyph(hidden ? "hidden" : "eye", MUTED, d(22)));
-          eye.setContentDescription(hidden ? "隐藏密钥" : "显示密钥");
-          input.setSelection(Math.max(0, pos));
-        });
-    holder.addView(eye, lp(48, 48, 0));
-    return holder;
-  }
-
   private void submit() {
     if (working) return;
     Editable phrase = first.getText();
@@ -145,11 +118,7 @@ public final class Gate extends Ui {
       return;
     }
     if (create) {
-      int n = 0;
-      for (int i = 0; i < phrase.length(); i++)
-        if (!Character.isWhitespace(phrase.charAt(i))
-            && !Character.isLowSurrogate(phrase.charAt(i))) n++;
-      if (n < 8) {
+      if (!Passphrases.valid(phrase)) {
         failure("请使用至少 8 个非空白字符，建议使用更长的口令。");
         return;
       }
@@ -177,12 +146,19 @@ public final class Gate extends Ui {
     if (second != null) second.getText().clear();
   }
 
+  public void notice(String message) {
+    error.setTextColor(ACCENT);
+    error.setText(message);
+    error.setVisibility(View.VISIBLE);
+  }
+
   public void failure(String message) {
     working = false;
     if (error == null) {
       toast(message);
       return;
     }
+    error.setTextColor(RUST);
     error.setText(message);
     error.setVisibility(View.VISIBLE);
     first.setEnabled(true);

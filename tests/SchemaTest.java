@@ -1,6 +1,7 @@
 package ink.suibi.vault;
 
 import ink.suibi.domain.Diagram;
+import ink.suibi.domain.IndexMark;
 import ink.suibi.domain.Record;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -88,6 +89,27 @@ public final class SchemaTest {
     check(RecordCodec.encode(new Record(space, id, "a", "b", 1, false))[0] == 2);
     check(RecordCodec.encode(Record.wallpaper(null, 20))[0] == 4);
     check(RecordCodec.encode(Record.section(space, "s", id))[0] == 5);
+    Record plain = new Record(space, id, "a", "abcd", 1, false);
+    IndexMark mark =
+        new IndexMark(UUID.randomUUID(), IndexMark.Target.TEXT, null, 1, 3, "K", "N", "");
+    Record marked = plain.withMarks(java.util.Collections.singletonList(mark));
+    byte[] labeled = RecordCodec.encode(marked);
+    check(
+        labeled[0] == 8
+            && labeled[1] == 0
+            && labeled[2] == 1
+            && labeled[23] == 1
+            && labeled[46] == 2);
+    check(
+        Arrays.equals(Arrays.copyOfRange(labeled, 46, labeled.length), RecordCodec.encode(plain)));
+    check(RecordCodec.decode(labeled).sameContent(marked));
+    for (int offset : new int[] {2, 3, 23, 24, 28, 32, 46}) {
+      byte[] bad = labeled.clone();
+      bad[offset] = 99;
+      invalid(bad);
+    }
+    invalid(Arrays.copyOf(labeled, labeled.length - 1));
+    invalid(Arrays.copyOf(labeled, labeled.length + 1));
     System.out.println("PASS schema: " + count + " assertions");
   }
 }

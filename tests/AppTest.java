@@ -41,6 +41,11 @@ public class AppTest {
       return storage;
     }
 
+    void markdown(Uri uri) {
+      onActivityResult(
+          ink.suibi.storage.MarkdownImport.REQUEST, Activity.RESULT_OK, new Intent().setData(uri));
+    }
+
     void photo(Uri uri) {
       onActivityResult(
           ink.suibi.ui.Photos.REQUEST,
@@ -1111,5 +1116,345 @@ public class AppTest {
     idle();
     waitFor("解锁随笔库");
     assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+  }
+
+  @Test
+  public void countChaptersReadAndRestore() throws Exception {
+    createEmptySection();
+    String raw = "# 开篇\n\n**青山** 和 [海](https://example.com)\n\n## 次节\n\n夏夜";
+    tapVisible("写随笔");
+    type("标题（可选）", "雾中");
+    type("写下此刻的想法…", raw);
+    waitFor("10 字");
+    tapVisible("Markdown 阅读");
+    String visible = ink.suibi.text.Reading.parse(raw).text;
+    waitFor(visible);
+    assertFalse(get(visible) instanceof EditText);
+    assertNull(get(raw));
+    click("编辑");
+    assertEquals(raw, body().getText().toString());
+    click("完成");
+    waitFor("共 10 字");
+    click("写随笔");
+    type("标题（可选）", "倒影");
+    type("写下此刻的想法…", "三只鸟");
+    click("完成");
+    waitFor("共 13 字");
+    tapVisible("分区索引");
+    waitFor("2 章  ·  13 字  ·  0 张图谱");
+    tapVisible("来源");
+    tapVisible("展开小节，雾中");
+    waitFor("跳转到，次节");
+    waitFor("4 字");
+    tapVisible("跳转到，次节");
+    waitFor(visible);
+    click("返回");
+    waitFor("分区索引");
+    waitFor("跳转到，次节");
+    click("创建顺序");
+    click("按标题");
+    waitFor("最近修改");
+    click("倒影");
+    click("编辑");
+    click("移到回收站");
+    org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();
+    waitFor("1 章  ·  10 字  ·  0 张图谱");
+    click("返回");
+    click("本分区回收站");
+    click("恢复");
+    waitFor("回收站是空的");
+    click("返回");
+    waitFor("共 13 字");
+    click("返回");
+    waitFor("2 篇随笔  ·  13 字");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    unlockExisting();
+    waitFor("2 篇随笔  ·  13 字");
+  }
+
+  @Test
+  public void localMarkdownImportAndCancelOnLock() throws Exception {
+    createEmptySection();
+    tapVisible("分区索引");
+    tapVisible("导入 Markdown");
+    Intent intent = shadowOf(a).getNextStartedActivity();
+    assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.getAction());
+    assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false));
+    assertFalse(
+        ink.suibi.storage.MarkdownImport.local(Uri.parse("content://cloud/document/data.md")));
+    Uri doc =
+        Uri.parse(
+            "content://com.android.externalstorage.documents/document/primary%3ADocuments%2Ffoo.md");
+    assertTrue(ink.suibi.storage.MarkdownImport.local(doc));
+    org.robolectric.fakes.RoboCursor c = new org.robolectric.fakes.RoboCursor();
+    c.setColumnNames(
+        java.util.Collections.singletonList(android.provider.OpenableColumns.DISPLAY_NAME));
+    c.setResults(new Object[][] {{"原稿.md"}});
+    shadowOf(a.getContentResolver()).setCursor(doc, c);
+    String raw = "# 星海\n\n**沿岸**";
+    shadowOf(a.getContentResolver())
+        .registerInputStreamSupplier(
+            doc,
+            () ->
+                new java.io.ByteArrayInputStream(
+                    raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    a.markdown(doc);
+    waitFor("原稿");
+    waitFor("星海\n\n沿岸");
+    click("编辑");
+    assertEquals(raw, body().getText().toString());
+    click("完成");
+    waitFor("1 章  ·  4 字  ·  0 张图谱");
+    click("导入 Markdown");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    a.markdown(doc);
+    idle();
+    waitFor("解锁随笔库");
+    assertNull(get("原稿"));
+    unlockExisting();
+    click("周末记事，1 篇随笔");
+    click("原稿");
+    assertEquals(raw, body().getText().toString());
+    assertFalse(
+        new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8)
+            .contains("沿岸"));
+  }
+
+  @Test
+  public void keyChangeRequiresOldAndPreservesDocuments() throws Exception {
+    RotationTest.Fileset dir = new RotationTest.Fileset(Files.createTempDirectory("ui-key-test"));
+    try {
+      a.storage = dir.file(ink.suibi.vault.VaultDirectory.Slot.CURRENT, true);
+      createEmptySection();
+      click("写随笔");
+      type("标题（可选）", "书签");
+      type("写下此刻的想法…", "天光");
+      click("完成");
+      waitFor("共 2 字");
+      click("返回");
+      tapVisible("修改密钥");
+      String replacement = RotationTest.NEW_KEY;
+      type("当前主密钥", "wrong-key");
+      type("新密钥，至少 8 个非空白字符", replacement);
+      type("再次输入新密钥", replacement + "q");
+      tapVisible("确认修改密钥");
+      waitFor("两次输入的新密钥不一致");
+      type("再次输入新密钥", replacement);
+      click("确认修改密钥");
+      waitFor("当前主密钥不正确，请重新输入");
+      type("当前主密钥", TEST);
+      type("新密钥，至少 8 个非空白字符", replacement);
+      type("再次输入新密钥", replacement);
+      click("确认修改密钥");
+      waitFor("主密钥已修改，请用新密钥解锁");
+      type("输入主密钥", TEST);
+      click("解锁");
+      waitFor("密钥不正确或文件头损坏，请重试。");
+      type("输入主密钥", replacement);
+      click("解锁");
+      click("周末记事，1 篇随笔");
+      click("书签");
+      assertEquals("天光", body().getText().toString());
+      click("完成");
+      click("返回");
+      click("修改密钥");
+      type("当前主密钥", replacement);
+      a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+      idle();
+      waitFor("解锁随笔库");
+      assertNull(get("当前主密钥"));
+    } finally {
+      dir.dispose();
+    }
+  }
+
+  @Test
+  public void indexOpensGraphAndMaintainsIsolation() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    createGraph("人物图", "思维导图");
+    click("返回");
+    waitFor("人物图");
+    click("返回");
+    click("分区索引");
+    waitFor("0 章  ·  0 字  ·  1 张图谱");
+    click("来源");
+    click("人物图");
+    waitFor("图谱画布");
+    click("返回");
+    waitFor("分区索引");
+    click("返回");
+    click("返回");
+    click("新建分区");
+    type("例如，生活随记", "另一分区");
+    click("创建分区");
+    click("分区索引");
+    waitFor("0 章  ·  0 字  ·  0 张图谱");
+    assertNull(get("人物图"));
+  }
+
+  @Test
+  public void readingLongDraftIgnoresStaleContent() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "夏至");
+    String raw =
+        "# 一\n\n"
+            + String.join("", java.util.Collections.nCopies(340, "沿江向东走。\n"))
+            + "\n## 终章\n\n星河";
+    type("写下此刻的想法…", raw);
+    click("Markdown 阅读");
+    waitFor(ink.suibi.text.Reading.parse(raw).text);
+    click("编辑");
+    assertEquals(raw, body().getText().toString());
+    type("写下此刻的想法…", raw + "残月");
+    click("Markdown 阅读");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    assertNull(get("夏至"));
+    assertNull(get("编辑"));
+    unlockExisting();
+    click("周末记事，1 篇随笔");
+    click("分区索引");
+    click("来源");
+    click("展开小节，夏至");
+    click("跳转到，终章");
+    waitFor(ink.suibi.text.Reading.parse(raw + "残月").text);
+    click("编辑");
+    assertEquals(raw + "残月", body().getText().toString());
+  }
+
+  @Test
+  public void readingDoesNotRewriteInlinePhotos() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "海岸");
+    type("写下此刻的想法…", "**灯塔**");
+    body().setSelection(body().length());
+    image("插入图片");
+    waitImages(1);
+    String raw = body().getText().toString();
+    click("Markdown 阅读");
+    String rendered = ink.suibi.text.Reading.parse(raw).text;
+    waitFor(rendered);
+    android.text.Spanned spans = (android.text.Spanned) ((TextView) get(rendered)).getText();
+    assertEquals(1, spans.getSpans(0, spans.length(), ink.suibi.ui.InlineImage.class).length);
+    click("编辑");
+    assertEquals(raw, body().getText().toString());
+    assertEquals(1, images());
+    click("完成");
+    waitFor("共 2 字");
+  }
+
+  @Test
+  public void passageIndexMovesWithEditsAndIsRemovedWithText() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "初遇");
+    type("写下此刻的想法…", "甲铜铃又响了乙");
+    body().setSelection(1, 6);
+    tapVisible("标记索引");
+    formButton("伏笔");
+    ((EditText) modal("索引名称")).setText("旧钟楼");
+    ((EditText) modal("别名，用逗号分隔")).setText("钟声，夜半");
+    formButton("保存索引");
+    body().getText().insert(0, "前言");
+    click("完成");
+    waitFor("初遇");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    unlockExisting();
+    click("周末记事，1 篇随笔");
+    click("分区索引");
+    tapVisible("筛选伏笔");
+    tapVisible("旧钟楼");
+    waitFor("别名  钟声、夜半");
+    waitFor("铜铃又响了");
+    assertNull(get("前言甲铜铃又响了乙"));
+    tapVisible("定位原文");
+    assertEquals(3, body().getSelectionStart());
+    assertEquals(8, body().getSelectionEnd());
+    body().getText().delete(3, 8);
+    click("完成");
+    waitFor("从一行或一句开始");
+    assertNull(get("旧钟楼"));
+  }
+
+  @Test
+  public void tableIndexFollowsSelectedRowAndColumn() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    click("新建图");
+    type("图名，例如时间图、线索图", "档案");
+    click("图表");
+    click("表格");
+    click("创建并打开");
+    waitFor("添加行");
+    tapTable(0, 0, 3, 3);
+    enterCell("R17");
+    tapTable(0, 1, 3, 3);
+    enterCell("林夕");
+    tapTable(0, 2, 3, 3);
+    enterCell("守桥人");
+    tapTable(-1, 1, 3, 3);
+    tapVisible("索引列");
+    formButton("角色");
+    formButton("保存索引");
+    tapTable(0, -1, 3, 3);
+    tapVisible("标记索引");
+    formButton("角色");
+    ((EditText) modal("别名，用逗号分隔")).setText("小林");
+    formButton("保存索引");
+    click("下移");
+    click("删除行");
+    formButton("删除");
+    click("撤销");
+    click("返回");
+    waitFor("共 1 张图");
+    click("返回");
+    click("分区索引");
+    tapVisible("筛选角色");
+    tapVisible("林夕");
+    waitFor("档案  ·  第 2 行");
+    waitFor("别名  小林");
+    waitFor("守桥人");
+    click("定位原文");
+    waitFor("上移");
+    get("图谱画布").draw(new android.graphics.Canvas());
+    click("上移");
+    click("返回");
+    waitFor("档案  ·  第 1 行");
+    assertNull(get("档案  ·  第 2 行"));
+  }
+
+  @Test
+  public void indexMarkupOnMapAndDialogPrivacy() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    createGraph("城门", "思维导图");
+    graphGesture(.5f, .5f, .5f, .5f);
+    click("标记索引");
+    formButton("地点");
+    ((EditText) modal("索引名称")).setText("北门");
+    formButton("保存索引");
+    click("返回");
+    waitFor("共 1 张图");
+    click("返回");
+    click("分区索引");
+    click("北门");
+    waitFor("城门");
+    click("定位原文");
+    waitFor("加分支");
+    tapVisible("标记索引");
+    assertEquals("北门", ((EditText) modal("索引名称")).getText().toString());
+    android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    assertFalse(d.isShowing());
+    assertNull(get("北门"));
   }
 }

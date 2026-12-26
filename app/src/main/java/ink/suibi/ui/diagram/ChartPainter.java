@@ -61,6 +61,12 @@ final class ChartPainter implements CanvasContent {
     return chart.data.get(i).value.doubleValue();
   }
 
+  PointF target(int i) {
+    return chart.style == Style.PIE
+        ? new PointF(CX, LEGEND + i * 35 + 17)
+        : new PointF(x(i), y(value(i)));
+  }
+
   private float x(int i) {
     return LEFT + (i + .5f) * step;
   }

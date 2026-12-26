@@ -44,14 +44,15 @@ public final class Table {
 
   public final List<Column> columns;
   public final List<Row> rows;
+  private final Map<UUID, Integer> positions = new HashMap<>();
 
   public Table(List<Column> columns, List<Row> rows) {
     if (columns.isEmpty()) throw new IllegalArgumentException("Missing columns");
-    Set<UUID> fields = new HashSet<>(), keys = new HashSet<>();
+    Set<UUID> fields = new HashSet<>();
     for (Column c : columns)
       if (!fields.add(c.id)) throw new IllegalArgumentException("Duplicate column");
     for (Row r : rows)
-      if (!keys.add(r.id) || !fields.containsAll(r.cells.keySet()))
+      if (positions.put(r.id, positions.size()) != null || !fields.containsAll(r.cells.keySet()))
         throw new IllegalArgumentException("Invalid row or cell reference");
     this.columns = Collections.unmodifiableList(new ArrayList<>(columns));
     this.rows = Collections.unmodifiableList(new ArrayList<>(rows));
@@ -140,8 +141,7 @@ public final class Table {
   }
 
   int index(UUID id) {
-    for (int i = 0; i < rows.size(); i++) if (rows.get(i).id.equals(id)) return i;
-    return -1;
+    return positions.getOrDefault(id, -1);
   }
 
   Table put(Chart.Datum datum, Chart.Datum previous) {

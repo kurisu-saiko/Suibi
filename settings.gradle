@@ -1,4 +1,4 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = 'Suibi'
-include ':domain', ':vault', ':app'
+include ':index', ':text', ':domain', ':vault', ':app'

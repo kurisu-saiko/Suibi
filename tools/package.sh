@@ -10,21 +10,24 @@ version_code=$(awk '$1=="versionCode" {print $2; exit}' app/build.gradle)
 version_name=$(awk '$1=="versionName" {print $2; exit}' app/build.gradle | tr -d "'")
 [[ "$version_code" =~ ^[0-9]+$ && "$version_name" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-beta[.][0-9]+)?$ ]] || exit 1
 mkdir -p build
+source tools/markdown.sh
 out=$(mktemp -d build/assemble.XXXXXXXX)
 trap 'test ! -d "$out" || python3 -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$out"' EXIT
 mkdir -p "$out"/{classes,dex}
-javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR:$BC_JAR" -d "$out/classes" $(find app/src/main/java vault/src/main/java domain/src/main/java -name '*.java')
+javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR:$BC_JAR:$MD_CP" -d "$out/classes" $(find app/src/main/java index/src/main/java vault/src/main/java domain/src/main/java text/src/main/java -name '*.java')
 jar cf "$out/program.jar" -C "$out/classes" .
 sed 's|<manifest |<manifest package="ink.suibi" android:versionCode="'"$version_code"'" android:versionName="'"$version_name"'" |' app/src/main/AndroidManifest.xml > "$out/AndroidManifest.xml"
 aapt2 compile --dir app/src/main/res -o "$out/res.zip"
 aapt2 link -I "${RES_JAR:-$ANDROID_JAR}" -o "$out/base.apk" --min-sdk-version 26 --target-sdk-version 35 --manifest "$out/AndroidManifest.xml" -A app/src/main/assets "$out/res.zip"
-java -Xmx1400m -cp "$R8_JAR" com.android.tools.r8.R8 --release --min-api 26 --thread-count 3 --lib "$ANDROID_JAR" --pg-conf app/keep.pro --pg-map-output "$out/map.txt" --output "$out/dex" "$out/program.jar" "$BC_JAR"
-python3 - "$out" <<'PY'
+java -Xmx1400m -cp "$R8_JAR" com.android.tools.r8.R8 --no-data-resources --release --min-api 26 --thread-count 3 --lib "$ANDROID_JAR" --pg-conf app/keep.pro --pg-map-output "$out/map.txt" --output "$out/dex" "$out/program.jar" "$BC_JAR" "${MD_JARS[@]}"
+python3 - "$out" "$MD_DIR/commonmark.jar" <<'PY'
 from pathlib import Path
 import zipfile,sys
 out=Path(sys.argv[1])
 with zipfile.ZipFile(out/'base.apk','a') as z:
- for dex in (out/'dex').glob('*.dex'):z.write(dex,dex.name,zipfile.ZIP_DEFLATED)
+    entity='org/commonmark/internal/util/entities.txt'
+    with zipfile.ZipFile(sys.argv[2]) as lib:z.writestr(entity,lib.read(entity),zipfile.ZIP_DEFLATED)
+    for dex in (out/'dex').glob('*.dex'):z.write(dex,dex.name,zipfile.ZIP_DEFLATED)
 PY
 zipalign -f -p 4 "$out/base.apk" "$out/aligned.apk"
 mkdir -p "$KEY_DIR"

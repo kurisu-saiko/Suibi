@@ -13,6 +13,14 @@ public final class Book implements AutoCloseable {
   private final Map<UUID, Record> sections = new LinkedHashMap<>();
   private final Map<UUID, Record> documents = new LinkedHashMap<>();
   private volatile boolean closed;
+  private final Map<UUID, Long> revisions = new LinkedHashMap<>();
+
+  /** Only a successfully applied document snapshot invalidates the derived index. */
+  public synchronized long revision(UUID scope) {
+    require(scope);
+    return revisions.getOrDefault(scope, 0L);
+  }
+
   private Record paper = Record.wallpaper(null, 25);
 
   public synchronized Record wallpaper() {
@@ -83,12 +91,18 @@ public final class Book implements AutoCloseable {
 
   /** A null kind selects all document types, always within one partition. */
   public synchronized List<Record> documents(UUID scope, Record.Kind kind, boolean trash) {
+    List<Record> result = inCreationOrder(scope, kind, trash);
+    result.sort((a, b) -> Long.compare(b.modified, a.modified));
+    return result;
+  }
+
+  /** LinkedHashMap preserves the original insertion order even when a chapter is edited. */
+  public synchronized List<Record> inCreationOrder(UUID scope, Record.Kind kind, boolean trash) {
     require(scope);
     List<Record> result = new ArrayList<>();
     for (Record r : documents.values())
       if ((kind == null || r.kind == kind) && r.space.equals(scope) && r.deleted == trash)
         result.add(r);
-    result.sort((a, b) -> Long.compare(b.modified, a.modified));
     return result;
   }
 
@@ -186,7 +200,10 @@ public final class Book implements AutoCloseable {
       return;
     }
     if (r.id == null) sections.put(r.space, r);
-    else documents.put(r.id, r);
+    else {
+      documents.put(r.id, r);
+      revisions.put(r.space, revisions.getOrDefault(r.space, 0L) + 1);
+    }
   }
 
   private void commit(Record r) throws IOException {
@@ -199,6 +216,7 @@ public final class Book implements AutoCloseable {
   @Override
   public synchronized void close() {
     closed = true;
+    revisions.clear();
     documents.clear();
     sections.clear();
     paper = Record.wallpaper(null, 25);

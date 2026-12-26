@@ -9,9 +9,14 @@ import android.view.*;
 import android.widget.*;
 import ink.suibi.domain.Book;
 import ink.suibi.domain.Record;
+import ink.suibi.index.Entry;
+import ink.suibi.library.LibrarySession;
+import ink.suibi.storage.ChangeKeyTask;
 import ink.suibi.storage.FolderStorage;
+import ink.suibi.storage.MarkdownImport;
 import ink.suibi.ui.*;
 import ink.suibi.ui.diagram.*;
+import ink.suibi.ui.reading.IndexPage;
 import ink.suibi.vault.EncryptedStore;
 import ink.suibi.vault.Storage;
 import java.io.IOException;
@@ -30,31 +35,17 @@ public class MainActivity extends Activity
   private static final int NEW = 41, EXISTING = 42;
   private static final String DIRECTORY = "directory";
   private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
-  // Only sealed bytes may remain here after automatic locking, never raw text or keys.
-  private static final Map<String, byte[]> INTERRUPTED = new ConcurrentHashMap<>();
-
-  private static final class Session {
-    final EncryptedStore store;
-    final Book book;
-    final String path;
-
-    Session(EncryptedStore store, String path) throws IOException {
-      this.store = store;
-      this.book = new Book(store);
-      this.path = path;
-    }
-  }
-
   private final Handler ui = new Handler(Looper.getMainLooper());
   private FrameLayout host, shell, backdrop, progress;
   private Photos photos;
   private Ui kit;
   private Uri folder;
   private boolean creating, busy;
-  private Session session;
+  private LibrarySession session;
   private Shelf shelf;
   private EditingPage editor;
   private DiagramLibrary gallery;
+  private IndexPage directory;
   private final Map<UUID, Integer> graphPositions = new HashMap<>();
   private Gate gate;
   private Runnable back;
@@ -137,7 +128,7 @@ public class MainActivity extends Activity
       getWindow().getDecorView().setSystemUiVisibility(kit.palette.dark ? 0 : both);
     }
     if (session != null) {
-      shelf = new Shelf(this, session.book, photos, this);
+      shelf = new Shelf(this, session.book, photos, session.chapters, this);
       refreshBackground();
     }
   }
@@ -185,7 +176,7 @@ public class MainActivity extends Activity
 
   @Override
   public void wallpaper(Photos.Prepared image, boolean reset, int strength) {
-    Session current = session;
+    LibrarySession current = session;
     boolean replace = image != null || reset;
     if (replace) progress.setVisibility(View.VISIBLE);
     Runnable reload =
@@ -257,7 +248,7 @@ public class MainActivity extends Activity
     creating = create;
     gate = new Gate(this, this);
     show(gate.pass(FolderStorage.label(tree), create), create ? this::home : this::finish);
-    if (INTERRUPTED.containsKey(tree.toString())) gate.failure("有改动未写入，请解锁后重试保存。");
+    if (LibrarySession.hasDraft(tree.toString())) gate.failure("有改动未写入，请解锁后重试保存。");
   }
 
   @Override
@@ -272,6 +263,16 @@ public class MainActivity extends Activity
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
+    if (code == MarkdownImport.REQUEST) {
+      if (session != null && lockedDevice()) {
+        lock();
+        return;
+      }
+      Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+      if (session != null && directory != null && directory.consumeSelection(uri))
+        importMarkdown(uri, directory.scope);
+      return;
+    }
     if (code == Photos.REQUEST) {
       if (session != null && lockedDevice()) {
         lock();
@@ -315,24 +316,15 @@ public class MainActivity extends Activity
         () -> {
           try {
             Storage storage = locate(selected, fresh);
-            EncryptedStore store =
-                fresh ? EncryptedStore.create(storage, key) : EncryptedStore.unlock(storage, key);
-            Session active = new Session(store, selected.toString());
+            boolean rekeyPending =
+                storage instanceof FolderStorage && ((FolderStorage) storage).hasTemporaryFiles();
+            LibrarySession active = new LibrarySession(storage, key, fresh, selected.toString());
             preferences().edit().putString(DIRECTORY, active.path).apply();
-            Record draft = null;
-            byte[] held = INTERRUPTED.get(active.path);
-            if (held != null) {
-              try {
-                draft = store.recoverDraft(held);
-              } catch (IOException ignored) {
-                /* A different file at the same location. */
-              }
-            }
-            Record recovered = draft;
+            Record recovered = active.recover();
             ui.post(
                 () -> {
                   if (epoch != token || isFinishing() || isDestroyed() || lockedDevice()) {
-                    WORK.execute(active.book::close);
+                    WORK.execute(active::close);
                     if (epoch == token && !isDestroyed() && session == null) {
                       busy = false;
                       lockedStart();
@@ -344,10 +336,8 @@ public class MainActivity extends Activity
                   gate = null;
                   photos = new Photos(this, WORK, active.store, progress);
                   applyPalette();
-                  if (recovered != null
-                      && active.book.sections().stream()
-                          .anyMatch(s -> s.id.equals(recovered.space)))
-                    writePage(recovered.space, recovered, true);
+                  if (rekeyPending) kit.toast("检测到换密临时文件，请先核对随笔库和密钥。");
+                  if (recovered != null) writePage(recovered.space, recovered, true);
                   else sections();
                 });
           } catch (Exception e) {
@@ -376,6 +366,107 @@ public class MainActivity extends Activity
   }
 
   @Override
+  public void changeKey() {
+    if (session.book.readOnly()) return;
+    if (LibrarySession.hasDraft(session.path)) {
+      kit.toast("请先处理尚未保存的草稿");
+      return;
+    }
+    LibrarySession active = session;
+    editor =
+        new KeyChangePage(
+            this,
+            this::sections,
+            (current, next) -> {
+              KeyChangePage page = (KeyChangePage) editor;
+              WORK.execute(
+                  () -> {
+                    ChangeKeyTask result = ChangeKeyTask.run(active.store, current, next);
+                    ui.post(
+                        () -> {
+                          if (session != active || page != editor) return;
+                          if (!result.relock) {
+                            page.failure(result.message);
+                            return;
+                          }
+                          lock();
+                          if (result.success) gate.notice(result.message);
+                          else gate.failure(result.message);
+                        });
+                  });
+            });
+    show(editor.view(), editor::back);
+  }
+
+  @Override
+  public void index(UUID scope) {
+    directory =
+        new IndexPage(
+            this,
+            session.book,
+            session.chapters,
+            session.index,
+            this::locate,
+            scope,
+            () -> list(scope, false),
+            this::readFromIndex);
+    showIndex();
+  }
+
+  private void showIndex() {
+    show(directory.view(), directory::back);
+  }
+
+  private void locate(Entry request) {
+    if (directory == null || !directory.scope.equals(request.ref.scope)) return;
+    Entry entry = session.index.describe(directory.scope, request.ref);
+    if (entry == null) {
+      showIndex();
+      return;
+    }
+    Record live = session.book.get(directory.scope, entry.ref.document);
+    if (live == null || live.deleted) return;
+    writePage(live.space, live, false);
+    if (editor instanceof DiagramEditor) ((DiagramEditor) editor).locate(entry);
+    else if (entry.ref.part == Entry.Part.PASSAGE) ((Editor) editor).locate(entry.start, entry.end);
+    else ((Editor) editor).readAt(entry.start, true);
+  }
+
+  private void readFromIndex(Record note, int offset) {
+    if (directory == null || !directory.scope.equals(note.space)) return;
+    Record live = session.book.get(note.space, note.id);
+    if (live == null || live.deleted) return;
+    writePage(note.space, live, false);
+    if (editor instanceof Editor) ((Editor) editor).readAt(offset, true);
+  }
+
+  private void importMarkdown(Uri uri, UUID scope) {
+    if (session.book.readOnly()) return;
+    progress.setVisibility(View.VISIBLE);
+    Record[] imported = {null};
+    String[] reason = {"未能保存文件，请检查权限和存储空间"};
+    runWrite(
+        book -> {
+          try {
+            imported[0] = MarkdownImport.read(getContentResolver(), uri, scope);
+          } catch (IOException e) {
+            reason[0] = e instanceof java.io.FileNotFoundException ? "无法读取本机文件" : e.getMessage();
+            throw e;
+          }
+          book.put(imported[0]);
+        },
+        () -> {
+          progress.setVisibility(View.GONE);
+          readFromIndex(imported[0], 0);
+        },
+        () -> {
+          progress.setVisibility(View.GONE);
+          kit.toast(reason[0]);
+        },
+        false);
+  }
+
+  @Override
   public void sections() {
     show(shelf.sections(), () -> moveTaskToBack(true));
   }
@@ -387,11 +478,16 @@ public class MainActivity extends Activity
 
   @Override
   public void list(UUID s, boolean trash) {
+    directory = null;
     show(shelf.list(s, trash), trash ? () -> list(s, false) : this::sections);
   }
 
   @Override
   public void diagrams(UUID section, boolean trash) {
+    if (directory != null && directory.scope.equals(section) && !trash) {
+      showIndex();
+      return;
+    }
     gallery = new DiagramLibrary(this, session.book, this, section);
     show(
         gallery.page(trash, trash ? 0 : graphPositions.getOrDefault(section, 0)),
@@ -456,13 +552,15 @@ public class MainActivity extends Activity
               session.book.name(section),
               note,
               session.book.readOnly(),
-              recovery);
+              recovery,
+              WORK);
     show(editor.view(), editor::back);
   }
 
   @Override
   public void closeEditor(UUID space) {
-    list(space, false);
+    if (directory != null && directory.scope.equals(space)) showIndex();
+    else list(space, false);
   }
 
   @Override
@@ -489,7 +587,7 @@ public class MainActivity extends Activity
 
   @Override
   public void attach(UUID space, Photos.Prepared photo, Consumer<UUID> then) {
-    Session current = session;
+    LibrarySession current = session;
     UUID[] saved = {null};
     progress.setVisibility(View.VISIBLE);
     runWrite(
@@ -525,7 +623,7 @@ public class MainActivity extends Activity
   }
 
   private void runWrite(Operation change, Runnable onSuccess, Runnable onError, boolean notify) {
-    Session active = session;
+    LibrarySession active = session;
     if (active == null) return;
     View origin = host.getChildAt(0);
     WORK.execute(
@@ -550,7 +648,7 @@ public class MainActivity extends Activity
 
   @Override
   public void saveSection(UUID id, String name, UUID art, Photos.Prepared pending, Runnable error) {
-    Session current = session;
+    LibrarySession current = session;
     progress.setVisibility(View.VISIBLE);
     runWrite(
         book -> book.section(id, name, pending == null ? art : pending.save(current.store, id)),
@@ -577,18 +675,10 @@ public class MainActivity extends Activity
         true);
   }
 
-  private static void commit(Session s, Record record, boolean trash) throws IOException {
-    Record previous = s.book.get(record.space, record.id);
-    if (previous != null && previous.deleted) return;
-    s.book.put(record);
-    INTERRUPTED.remove(s.path);
-    if (trash) s.book.trash(record.space, record.id, true);
-  }
-
   @Override
   public void save(Record record, boolean trash, Runnable ok, Runnable error) {
-    Session current = session;
-    runWrite(book -> commit(current, record, trash), ok, error, false);
+    LibrarySession current = session;
+    runWrite(book -> current.commit(record, trash), ok, error, false);
   }
 
   private boolean lockedDevice() {
@@ -609,34 +699,26 @@ public class MainActivity extends Activity
       if (gate != null && folder != null) pass(folder, creating);
       return;
     }
-    Session old = session;
+    LibrarySession old = session;
     session = null;
     photos.clear();
     photos = null;
     backdrop.removeAllViews();
     shelf = null;
     gallery = null;
+    directory = null;
+    progress.setVisibility(View.GONE);
     graphPositions.clear();
     Record unsaved = editor == null ? null : editor.detach();
     editor = null;
     pass(Uri.parse(old.path), false);
     WORK.execute(
         () -> {
-          try {
-            if (unsaved != null) commit(old, unsaved, false);
-          } catch (Exception e) {
-            try {
-              INTERRUPTED.put(old.path, old.store.protectDraft(unsaved));
-            } catch (Exception ignored) {
-              /* A failed write must never alter the last valid file. */
-            }
+          if (!old.finish(unsaved))
             ui.post(
                 () -> {
                   if (gate != null && !isDestroyed()) gate.failure("有改动未写入，请重新解锁并检查。");
                 });
-          } finally {
-            old.book.close();
-          }
         });
   }
 

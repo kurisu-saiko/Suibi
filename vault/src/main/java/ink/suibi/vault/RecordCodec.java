@@ -3,6 +3,7 @@ package ink.suibi.vault;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import ink.suibi.domain.Figure;
+import ink.suibi.domain.IndexMark;
 import ink.suibi.domain.Record;
 import java.io.*;
 import java.util.*;
@@ -37,6 +38,7 @@ final class RecordCodec {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (DataOutputStream out = new DataOutputStream(bytes)) {
       // Kinds 1 and 2 retain the original text-only wire format. Kind 3 is binary media.
+      if (!r.marks.isEmpty()) IndexMarkCodec.write(out, r.marks);
       int kind = type(r);
       out.writeByte(kind);
       putId(out, r.space);
@@ -66,6 +68,13 @@ final class RecordCodec {
   static Record decode(byte[] bytes) throws IOException {
     try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
       int kind = in.readUnsignedByte();
+      List<IndexMark> marks = null;
+      if (kind == IndexMarkCodec.TYPE) {
+        marks = IndexMarkCodec.read(in);
+        kind = in.readUnsignedByte();
+        if (kind != NOTE && kind != ILLUSTRATED && kind != DIAGRAM)
+          throw new IOException("Invalid marked document");
+      }
       if (kind < SECTION || kind == PICTURE || kind > DIAGRAM)
         throw new IOException("Unknown record");
       UUID partition = id(in);
@@ -78,7 +87,7 @@ final class RecordCodec {
           Record diagram =
               Record.diagram(partition, note, title, DiagramCodec.read(in), time, deleted);
           if (in.available() != 0) throw new IOException("Trailing diagram fields");
-          return diagram;
+          return marks == null ? diagram : diagram.withMarks(marks);
         } catch (IllegalArgumentException e) {
           throw new IOException("Invalid diagram", e);
         }
@@ -95,7 +104,9 @@ final class RecordCodec {
       Record result =
           new Record(partition, note, title, body, time, deleted, figures, art, strength);
       if (in.available() != 0) throw new IOException("Invalid record");
-      return result;
+      return marks == null ? result : result.withMarks(marks);
+    } catch (IllegalArgumentException bad) {
+      throw new IOException("Invalid index", bad);
     }
   }
 

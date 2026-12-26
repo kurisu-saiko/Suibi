@@ -7,7 +7,10 @@ import android.widget.*;
 import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram;
 import ink.suibi.domain.Diagram.*;
+import ink.suibi.domain.IndexMark;
+import ink.suibi.domain.IndexMark.Target;
 import ink.suibi.domain.Record;
+import ink.suibi.index.Entry;
 import ink.suibi.ui.*;
 import java.util.*;
 
@@ -22,6 +25,8 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
   private final Actions events;
   private final boolean readOnly;
   private final DiagramForms forms;
+  private final IndexForm form;
+  private final TextView markButton;
   private final LinearLayout root, menu;
   private final DiagramCanvas canvas;
   private final ChartControls chartControls;
@@ -44,6 +49,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     this.readOnly = readOnly;
     this.browsing = readOnly;
     forms = new DiagramForms(a);
+    form = new IndexForm(a);
     root = column();
     root.setBackgroundColor(PAPER);
     LinearLayout top = row();
@@ -77,6 +83,9 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
               selected = connecting = null;
               render();
             });
+    markButton = link("标记", this::mark);
+    markButton.setContentDescription("标记索引");
+    if (!readOnly) info.addView(markButton, lp(WRAP, 46, 0));
     if (!readOnly) info.addView(mode, lp(WRAP, 46, 0));
     add(root, info);
     chartControls =
@@ -155,6 +164,12 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
         && edge == null
         && (g.chart == null || g.chart.style != Chart.Style.TABLE && g.chart.indexOf(selected) < 0))
       selected = null;
+    markButton.setVisibility(
+        selected == null || browsing || connecting != null ? View.GONE : View.VISIBLE);
+    markButton.setText(
+        g.chart != null && g.chart.style == Chart.Style.TABLE && TablePainter.row(selected) == -1
+            ? "索引列"
+            : "标记");
     canvas.display(g, selected, !browsing && connecting == null);
     title.setText(current.title);
     mode.setText(browsing ? "回到编辑" : "浏览模式");
@@ -309,17 +324,71 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     render();
   }
 
+  private void mark() {
+    if (readOnly || leaving || closed || browsing || selected == null) return;
+    Diagram g = current.diagram;
+    if (g.chart != null && g.chart.style == Chart.Style.TABLE) {
+      int r = TablePainter.row(selected), c = TablePainter.column(selected);
+      if (r >= 0) editMark(Target.ROW, g.chart.table.rows.get(r).id, "第 " + (r + 1) + " 行");
+      else if (c >= 0)
+        editMark(
+            Target.COLUMN,
+            g.chart.table.columns.get(c).id,
+            "列名 · " + g.chart.table.columns.get(c).name);
+    } else if (g.chart != null)
+      editMark(Target.ROW, selected, g.chart.data.get(g.chart.indexOf(selected)).label);
+    else if (g.nodes.containsKey(selected))
+      editMark(Target.NODE, selected, g.nodes.get(selected).text);
+    else editMark(Target.EDGE, selected, "连线 · " + g.edges.get(selected).text);
+  }
+
+  private void editMark(Target type, UUID target, String context) {
+    IndexMark previous = null;
+    for (IndexMark m : current.marks) if (m.target == type && target.equals(m.object)) previous = m;
+    form.edit(
+        previous,
+        type,
+        target,
+        0,
+        0,
+        context,
+        next -> {
+          if (closed || leaving) return;
+          List<IndexMark> marks = new ArrayList<>(current.marks);
+          marks.removeIf(
+              m -> m.target == type && (type == Target.COLUMN || target.equals(m.object)));
+          if (next != null) marks.add(next);
+          change(current.title, current.diagram, selected, marks);
+        });
+  }
+
+  public void locate(Entry entry) {
+    Diagram g = current.diagram;
+    selected = entry.ref.target;
+    if (g.chart != null && g.chart.style == Chart.Style.TABLE)
+      selected = TablePainter.address(entry.number - 1, -1);
+    render();
+    if (selected != null) canvas.locate();
+  }
+
   private void change(Diagram diagram, UUID id) {
     change(current.title, diagram, id);
   }
 
   private void change(String name, Diagram diagram, UUID id) {
+    change(name, diagram, id, current.marks);
+  }
+
+  private void change(String name, Diagram diagram, UUID id, List<IndexMark> marks) {
     if (readOnly || leaving || closed) return;
     past.addLast(current);
     if (past.size() > 50) past.removeFirst();
     future.clear();
-    current =
+    Record updated =
         Record.diagram(current.space, current.id, name, diagram, System.currentTimeMillis(), false);
+    List<IndexMark> live = new ArrayList<>();
+    for (IndexMark mark : marks) if (mark.applies(updated)) live.add(mark);
+    current = updated.withMarks(live);
     selected = id;
     changed();
   }
@@ -369,6 +438,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     closed = true;
     main.removeCallbacks(delayed);
     forms.dismiss();
+    form.dismiss();
     past.clear();
     future.clear();
     return revision == saved || readOnly ? null : current;

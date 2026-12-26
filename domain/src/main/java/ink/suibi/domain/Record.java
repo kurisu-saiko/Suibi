@@ -17,6 +17,7 @@ public final class Record {
   }
 
   public final Kind kind;
+  public final List<IndexMark> marks;
   public final Diagram diagram;
 
   public static final UUID GLOBAL = new UUID(0, 0);
@@ -55,6 +56,32 @@ public final class Record {
       UUID art,
       int strength,
       Diagram diagram) {
+    this(
+        space,
+        id,
+        title,
+        body,
+        modified,
+        deleted,
+        figures,
+        art,
+        strength,
+        diagram,
+        Collections.emptyList());
+  }
+
+  private Record(
+      UUID space,
+      UUID id,
+      String title,
+      String body,
+      long modified,
+      boolean deleted,
+      List<Figure> figures,
+      UUID art,
+      int strength,
+      Diagram diagram,
+      List<IndexMark> marks) {
     this.diagram = diagram;
     this.kind =
         diagram != null
@@ -69,6 +96,19 @@ public final class Record {
     this.figures = Collections.unmodifiableList(new ArrayList<>(figures));
     this.art = art;
     this.strength = strength;
+    this.marks = Collections.unmodifiableList(new ArrayList<>(marks));
+    if (!marks.isEmpty()) {
+      Set<UUID> ids = new HashSet<>(), targets = new HashSet<>();
+      boolean column = false;
+      for (IndexMark mark : marks) {
+        if (!mark.applies(this)
+            || !ids.add(mark.id)
+            || (mark.object != null && !targets.add(mark.object))
+            || (mark.target == IndexMark.Target.COLUMN && column))
+          throw new IllegalArgumentException("Invalid index reference");
+        if (mark.target == IndexMark.Target.COLUMN) column = true;
+      }
+    }
   }
 
   public static Record diagram(
@@ -83,8 +123,14 @@ public final class Record {
         space, id, title.trim(), "", modified, deleted, Collections.emptyList(), null, 0, diagram);
   }
 
+  public Record withMarks(List<IndexMark> marks) {
+    return new Record(
+        space, id, title, body, modified, deleted, figures, art, strength, diagram, marks);
+  }
+
   public Record version(long modified, boolean deleted) {
-    return new Record(space, id, title, body, modified, deleted, figures, art, strength, diagram);
+    return new Record(
+        space, id, title, body, modified, deleted, figures, art, strength, diagram, marks);
   }
 
   public boolean sameContent(Record other) {
@@ -92,6 +138,7 @@ public final class Record {
         && title.equals(other.title)
         && body.equals(other.body)
         && figures.equals(other.figures)
+        && marks.equals(other.marks)
         && diagram == other.diagram
         && deleted == other.deleted
         && strength == other.strength
