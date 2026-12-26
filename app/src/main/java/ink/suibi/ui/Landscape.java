@@ -10,17 +10,22 @@ public final class Landscape extends View {
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final int seed;
   private final boolean vignette;
-  private final int[] greens = {0xff32675c, 0xff4b6674, 0xff8d6557, 0xff5d6c51, 0xff5d6579};
+  private final Palette palette;
+  private final int[] ridges = {0xff854623,0xff78534e,0xff926544,0xff846941,0xff8d5841};
 
   public Landscape(Context ctx, int seed, boolean vignette) {
+    this(ctx,seed,vignette,Palette.current(ctx));
+  }
+  public Landscape(Context ctx,int seed,boolean vignette,Palette palette) {
     super(ctx);
+    this.palette=palette;
     this.seed = seed;
     this.vignette = vignette;
     setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
   }
 
   private int color(int tint, float value) {
-    int sheet = Ui.PAPER;
+    int sheet = palette.paper;
     return Color.rgb(
         (int) (Color.red(sheet) + (Color.red(tint) - Color.red(sheet)) * value),
         (int) (Color.green(sheet) + (Color.green(tint) - Color.green(sheet)) * value),
@@ -72,15 +77,93 @@ public final class Landscape extends View {
     }
   }
 
+  private void gradient(Canvas c,float top,float bottom,int... colors){
+    p.setStyle(Paint.Style.FILL);
+    p.setShader(new LinearGradient(0,top,0,bottom,colors,null,Shader.TileMode.CLAMP));
+    c.drawRect(0,top,360,bottom,p);
+    p.setShader(null);
+  }
+
+  private void sky(Canvas c,Random r,boolean stars) {
+    gradient(c,0,208,palette.paper,stars?0xff343465:0xff155487,
+        stars?0xff966b9c:0xff74cdf1,palette.paper);
+    float x=228+r.nextInt(56);
+    if(stars){
+      c.save();
+      c.rotate(-32,192,96);
+      c.scale(1,.19f,192,96);
+      p.setShader(new RadialGradient(192,96,222,0x85c18bf7,0x006e64f4,Shader.TileMode.CLAMP));
+      c.drawCircle(192,96,222,p);
+      p.setShader(null);
+      c.restore();
+      for(int i=0;i<620;i++){
+        float px=r.nextFloat()*360;
+        float py=i<200?r.nextFloat()*158:(float)(218-.62f*px+r.nextGaussian()*13);
+        p.setColor(Color.argb(60+r.nextInt(196),222+r.nextInt(34),220+r.nextInt(36),255));
+        c.drawCircle(px,py,i%23==0?1.15f:r.nextFloat()*.74f+.2f,p);
+        if(i%53==0){
+          c.drawRect(px-.38f,py-3,px+.38f,py+3,p);
+          c.drawRect(px-2,py-.38f,px+2,py+.38f,p);
+        }
+      }
+      p.setShader(new LinearGradient(159,71,215,39,0xffeeeaff,0x00eeeaff,Shader.TileMode.CLAMP));
+      p.setStrokeWidth(1.1f);
+      c.drawLine(159,71,215,39,p);
+      p.setShader(null);
+      p.setColor(0xfff6eeff);
+      c.drawCircle(x,67,14,p);
+      ridge(c,r,new float[]{155,142,121,134,115,124,96,117,106,132,123,130,95,101,73},0xff1b1840,1,174);
+      ridge(c,r,new float[]{137,149,147,157,143,162,145,159,155,126,132,116,128,111,115},0xff383058,.9f,208);
+      for(int i=0;i<36;i++){
+        float px=260+r.nextFloat()*105;
+        pine(c,r,px,166-(px-260)*.45f,7+r.nextFloat()*25,palette.paper);
+      }
+    }else{
+      p.setColor(0xfffff3cd);
+      c.drawCircle(x,94,20,p);
+      p.setColor(0x86d5f3ff);
+      for(int i=0;i<9;i++){
+        float px=r.nextFloat()*355,py=r.nextFloat()*54+52;
+        c.drawOval(px,py,px+18+r.nextFloat()*48,py+1+r.nextFloat()*2,p);
+      }
+      ridge(c,r,new float[]{132,110,107,129,121,125,131,130,130,131,123,117,121,111,102},0xff356697,.8f,141);
+      gradient(c,129,208,0xff4db6d9,0xff1879ae,0xff084875,palette.paper);
+      for(int i=0;i<195;i++){
+        float y=129+r.nextFloat()*64;
+        float px=i<95?r.nextFloat()*349:x+(float)r.nextGaussian()*(y-104)*.36f;
+        p.setColor(i<95?0x559cdfef:0x90fff3cd);
+        c.drawRoundRect(px,y,px+1+r.nextFloat()*14,y+.4f+(y-129)*.013f,1,1,p);
+      }
+      p.setColor(0xffeaf9ff);
+      Path sail=new Path();
+      sail.moveTo(189,152);sail.lineTo(189,124);sail.lineTo(176,152);sail.close();
+      sail.moveTo(191,152);sail.lineTo(191,135);sail.lineTo(200,152);sail.close();
+      c.drawPath(sail,p);
+      c.drawRoundRect(175,154,201,157,2,2,p);
+    }
+    gradient(c,169,208,Ui.alpha(palette.paper,0),palette.paper);
+    if(vignette){
+      p.setShader(new LinearGradient(0,0,155,0,palette.card,Ui.alpha(palette.card,0),Shader.TileMode.CLAMP));
+      c.drawRect(0,0,155,208,p);
+      p.setShader(null);
+    }
+  }
+
   @Override
   protected void onDraw(Canvas c) {
     Random rng = new Random(seed * 731L + 97);
-    int tint = greens[Math.floorMod(seed, greens.length)];
+    int tint = ridges[Math.floorMod(seed, ridges.length)];
     c.save();
     c.scale(getWidth() / 360f, getHeight() / 208f);
     if (vignette) {
       c.scale(1.28f, 1.2f, 340, 154);
     }
+    if(palette.dark){
+      sky(c,rng,palette==Palette.GALAXY);
+      c.restore();
+      return;
+    }
+    gradient(c,0,208,palette.paper,0xffffe7b8,palette.paper);
     float cx = 241 + (vignette ? rng.nextInt(39) : 12);
     p.setColor(0xffdf8660);
     p.setStyle(Paint.Style.FILL);
@@ -154,7 +237,7 @@ public final class Landscape extends View {
     pine(c, rng, 17, 144, 76, color(tint, 1.1f));
     pine(c, rng, 35, 146, 52, color(tint, 1.02f));
     pine(c, rng, 62, 150, 38, color(tint, .96f));
-    p.setShader(new LinearGradient(0, 163, 0, 202, 0x00f9f8f3, Ui.PAPER, Shader.TileMode.CLAMP));
+    p.setShader(new LinearGradient(0, 163, 0, 202, Ui.alpha(palette.paper,0), palette.paper, Shader.TileMode.CLAMP));
     c.drawRect(0, 162, 360, 209, p);
     p.setShader(null);
     p.setStyle(Paint.Style.STROKE);
@@ -182,7 +265,7 @@ public final class Landscape extends View {
     c.drawRect(182.8f, 156, 185, 161, p);
     c.drawLine(180, 155, 192, 164, p);
     if (vignette) {
-      p.setShader(new LinearGradient(0, 0, 168, 0, Ui.PAPER, 0x00f9f8f3, Shader.TileMode.CLAMP));
+      p.setShader(new LinearGradient(0, 0, 168, 0, palette.paper, Ui.alpha(palette.paper,0), Shader.TileMode.CLAMP));
       c.drawRect(0, 0, 169, 208, p);
       p.setShader(null);
     }

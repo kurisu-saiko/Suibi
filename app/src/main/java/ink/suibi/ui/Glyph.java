@@ -84,12 +84,25 @@ public final class Glyph extends Drawable {
         c.drawCircle(12, 12, 3, ink);
         if (name.equals("hidden")) stroke(c, 3, 3, 21, 21);
         break;
-      case "lock":
-        c.drawRoundRect(4, 10, 20, 21, 3, 3, ink);
-        c.drawArc(7.5f, 2.5f, 16.5f, 12, 180, 180, false, ink);
-        stroke(c, 7.5f, 7, 7.5f, 10);
-        stroke(c, 16.5f, 7, 16.5f, 10);
-        stroke(c, 12, 14, 12, 17);
+      case "menu":
+        stroke(c,3,5,21,5);
+        stroke(c,3,12,16,12);
+        stroke(c,3,19,21,19);
+        break;
+      case "image":
+        c.drawRoundRect(2.5f,3.5f,21.5f,20.5f,3,3,ink);
+        c.drawCircle(8,9,1.6f,ink);
+        stroke(c,3,17,8,13,11,16,16,10,21,16);
+        break;
+      case "palette":
+        Path rim=new Path();
+        rim.moveTo(12,21.5f);
+        rim.cubicTo(-1,21.5f,-1,2.5f,12,2.5f);
+        rim.cubicTo(23,2.5f,25,16,16,15);
+        rim.cubicTo(10,14,19,21.5f,12,21.5f);
+        c.drawPath(rim,ink);
+        for(float[] dot:new float[][]{{6.5f,12},{9,7.6f},{14,6.9f},{17.8f,10.5f}})
+          c.drawCircle(dot[0],dot[1],.65f,ink);
         break;
       case "trash":
         stroke(c, 3, 6, 21, 6);

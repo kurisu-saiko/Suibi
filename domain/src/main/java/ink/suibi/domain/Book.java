@@ -13,6 +13,13 @@ public final class Book implements AutoCloseable {
   private final Map<UUID, Record> sections = new LinkedHashMap<>();
   private final Map<UUID, Record> notes = new LinkedHashMap<>();
   private volatile boolean closed;
+  private Record paper=Record.wallpaper(null,25);
+  public synchronized Record wallpaper(){return paper;}
+  public void wallpaper(UUID image,int strength) throws IOException {
+    if(strength<5||strength>60)throw new IllegalArgumentException();
+    commit(Record.wallpaper(image,strength));
+  }
+  public synchronized UUID art(UUID section){return require(section).art;}
 
   public Book(Store store) throws IOException {
     this.store = store;
@@ -29,12 +36,12 @@ public final class Book implements AutoCloseable {
   }
 
   public static final class Section {
-    public final UUID id;
+    public final UUID id,art;
     public final String name;
     public final int count;
 
     Section(Record r, int n) {
-      id = r.space;
+      id = r.space; art=r.art;
       name = r.title;
       count = n;
     }
@@ -73,25 +80,33 @@ public final class Book implements AutoCloseable {
   }
 
   public void section(UUID id, String name) throws IOException {
+    Record old=sections.get(id);
+    section(id,name,old==null?null:old.art);
+  }
+
+  public void section(UUID id,String name,UUID art)throws IOException {
     if (name.trim().isEmpty()) throw new IllegalArgumentException("Missing partition name");
-    commit(Record.section(id, name));
+    commit(Record.section(id, name, art));
   }
 
   public void save(UUID scope, UUID id, String title, String body) throws IOException {
+    save(scope,id,title,body,java.util.Collections.emptyList());
+  }
+  public void save(UUID scope,UUID id,String title,String body,List<Figure> figures)throws IOException {
     if (id == null) throw new IllegalArgumentException();
     Record old = get(scope, id);
     if (old != null) {
       if (old.deleted) throw new IllegalStateException("Restore before editing");
-      if (title.equals(old.title) && body.equals(old.body)) return;
+      if (title.equals(old.title) && body.equals(old.body) && figures.equals(old.figures)) return;
     }
-    commit(new Record(scope, id, title, body, System.currentTimeMillis(), false));
+    commit(new Record(scope, id, title, body, System.currentTimeMillis(), false,figures,null,0));
   }
 
   public void trash(UUID scope, UUID id, boolean trash) throws IOException {
     Record r = get(scope, id);
     if (r == null) throw new IllegalArgumentException("No such note");
     if (r.deleted != trash)
-      commit(new Record(scope, id, r.title, r.body, System.currentTimeMillis(), trash));
+      commit(new Record(scope, id, r.title, r.body, System.currentTimeMillis(), trash,r.figures,null,0));
   }
 
   private Record require(UUID id) {
@@ -102,17 +117,35 @@ public final class Book implements AutoCloseable {
 
   private synchronized void check(Record r) throws IOException {
     if (closed || r.space == null) throw new IOException("Invalid partition");
+    if(r.art!=null)checkPhoto(r.space,r.art);
+    if(Record.GLOBAL.equals(r.space)){
+      if(r.id!=null||r.strength<5||r.strength>60||!r.figures.isEmpty()) throw new IOException("Bad wallpaper");
+      return;
+    }
     if (r.id == null) {
       if (r.title.trim().isEmpty() || r.deleted || !r.body.isEmpty())
         throw new IOException("Bad name");
     } else {
+      int last=-1;
+      for(Figure f:r.figures){
+        if(f.offset<=last || f.offset>=r.body.length() ||r.body.charAt(f.offset)!=Figure.OBJECT)
+          throw new IOException("Bad inline image position");
+        checkPhoto(r.space,f.image);
+        last=f.offset;
+      }
       Record prev = notes.get(r.id);
       if (!sections.containsKey(r.space) || (prev != null && !prev.space.equals(r.space)))
         throw new IOException("Invalid ownership");
     }
   }
 
+  private void checkPhoto(UUID scope, UUID image) throws IOException{
+    if(!(store instanceof Pictures) || !((Pictures)store).belongs(scope,image))
+      throw new IOException("Image does not belong to partition");
+  }
+
   private synchronized void apply(Record r) {
+    if(Record.GLOBAL.equals(r.space)){paper=r;return;}
     if (r.id == null) sections.put(r.space, r);
     else notes.put(r.id, r);
   }

@@ -8,9 +8,10 @@ export LC_ALL=C.UTF-8
 umask 077
 version_code=$(awk '$1=="versionCode" {print $2; exit}' app/build.gradle)
 version_name=$(awk '$1=="versionName" {print $2; exit}' app/build.gradle | tr -d "'")
-[[ "$version_code" =~ ^[0-9]+$ && "$version_name" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
-out=build/release
-rm -rf "$out"
+[[ "$version_code" =~ ^[0-9]+$ && "$version_name" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-beta[.][0-9]+)?$ ]] || exit 1
+mkdir -p build
+out=$(mktemp -d build/assemble.XXXXXXXX)
+trap 'test ! -d "$out" || python3 -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$out"' EXIT
 mkdir -p "$out"/{classes,dex}
 javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR:$BC_JAR" -d "$out/classes" $(find app/src/main/java vault/src/main/java domain/src/main/java -name '*.java')
 jar cf "$out/program.jar" -C "$out/classes" .
@@ -37,3 +38,6 @@ java -jar "$APKSIGNER_JAR" verify --verbose --print-certs "$apk"
 zipalign -c 4 "$apk"
 aapt2 dump badging "$apk" | head -22
 sha256sum "$apk"
+mkdir -p build/release
+cp "$apk" "build/release/Suibi-$version_name.apk"
+cp "$out/map.txt" "build/release/map-$version_name.txt"

@@ -16,9 +16,10 @@ import ink.suibi.vault.Storage;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 
 /** Navigation and lifecycle only. A single worker owns key derivation and all disk writes. */
-public class MainActivity extends Activity implements Gate.Actions, Shelf.Actions, Editor.Actions {
+public class MainActivity extends Activity implements Gate.Actions, Shelf.Actions, Editor.Actions, Appearance.Actions {
   private static final int NEW = 41, EXISTING = 42;
   private static final String DIRECTORY = "directory";
   private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -38,7 +39,8 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   }
 
   private final Handler ui = new Handler(Looper.getMainLooper());
-  private FrameLayout host;
+  private FrameLayout host,shell,backdrop,progress;
+  private Photos photos;
   private Ui kit;
   private Uri folder;
   private boolean creating, busy;
@@ -62,18 +64,25 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
     super.onCreate(null);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     kit = new Ui(this);
-    FrameLayout shell = new FrameLayout(this);
-    shell.setBackgroundColor(Ui.PAPER);
+    shell = new FrameLayout(this);
+    backdrop=new FrameLayout(this);
+    backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    shell.addView(backdrop,new FrameLayout.LayoutParams(Ui.ALL,Ui.ALL));
     shell.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
     host = new FrameLayout(this);
     shell.addView(host, new FrameLayout.LayoutParams(Ui.ALL, Ui.ALL, Gravity.CENTER_HORIZONTAL));
+    progress=new FrameLayout(this);
+    progress.setBackgroundColor(0x50000000);
+    progress.setClickable(true);
+    progress.setVisibility(View.GONE);
+    ProgressBar spinner=new ProgressBar(this);
+    spinner.setContentDescription("正在处理图片");
+    progress.addView(spinner,new FrameLayout.LayoutParams(kit.d(44),kit.d(44),Gravity.CENTER));
+    shell.addView(progress,new FrameLayout.LayoutParams(Ui.ALL,Ui.ALL));
     if (Build.VERSION.SDK_INT >= 30) modernInsets(shell);
-    else
-      getWindow()
-          .getDecorView()
-          .setSystemUiVisibility(
-              View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    if(Build.VERSION.SDK_INT>=29)shell.setForceDarkAllowed(false);
     setContentView(shell);
+    applyPalette();
     shell.addOnLayoutChangeListener(
         (v, l, t, r, b, ol, ot, or, ob) -> {
           int target = Math.min(r - l - v.getPaddingLeft() - v.getPaddingRight(), kit.d(600));
@@ -101,8 +110,77 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
           v.setPadding(in.left, in.top, in.right, in.bottom);
           return w;
         });
-    getWindow().setStatusBarColor(Ui.PAPER);
-    getWindow().setNavigationBarColor(Ui.PAPER);
+  }
+
+  private void applyPalette(){
+    kit=new Ui(this);
+    shell.setBackgroundColor(kit.PAPER);
+    getWindow().setStatusBarColor(kit.PAPER);
+    getWindow().setNavigationBarColor(kit.PAPER);
+    if(Build.VERSION.SDK_INT>=30){
+      WindowInsetsController c=getWindow().getInsetsController();
+      int both=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      if(c!=null)c.setSystemBarsAppearance(kit.palette.dark?0:both,both);
+    } else {
+      int both=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      getWindow().getDecorView().setSystemUiVisibility(kit.palette.dark?0:both);
+    }
+    if(session!=null){
+      shelf=new Shelf(this,session.book,photos,this);
+      refreshBackground();
+    }
+  }
+
+  private void refreshBackground(){
+    backdrop.removeAllViews();
+    if(session==null)return;
+    Record paper=session.book.wallpaper();
+    if(paper.art!=null){
+      backdrop.addView(photos.tile(Record.GLOBAL,paper.art,1920,0,true),
+          new FrameLayout.LayoutParams(Ui.ALL,Ui.ALL));
+      preview(paper.strength);
+    }else{
+      backdrop.addView(new Landscape(this,1,false),new FrameLayout.LayoutParams(Ui.ALL,kit.d(255),Gravity.BOTTOM));
+      backdrop.setAlpha(kit.palette.dark?.42f:.23f);
+    }
+  }
+
+  @Override public void preview(int amount){backdrop.setAlpha(amount/100f);}
+
+  @Override public void palette(Palette choice){
+    choice.select(this);
+    applyPalette();
+    appearance();
+  }
+
+  @Override public void appearance(){appearance(false);}
+
+  private void appearance(boolean revealWallpaper){
+    show(new Appearance(this,photos,this).page(session.book.wallpaper(),session.book.readOnly(),revealWallpaper),this::sections);
+  }
+
+  @Override public void wallpaper(Photos.Prepared image,boolean reset,int strength){
+    Session current=session;
+    boolean replace=image!=null||reset;
+    if(replace)progress.setVisibility(View.VISIBLE);
+    Runnable reload=()->{
+      progress.setVisibility(View.GONE);
+      refreshBackground();
+      appearance(true);
+    };
+    runWrite(book->{
+      UUID id=reset?null:image==null?book.wallpaper().art:image.save(current.store,Record.GLOBAL);
+      book.wallpaper(id,strength);
+    },()->{if(replace)reload.run();},reload,true);
+  }
+
+  @Override public void drawer(){
+    View page=host.getChildAt(0);
+    if(page instanceof SectionDrawer)((SectionDrawer)page).open();
+  }
+  @Override public void dismissDrawer(){
+    View page=host.getChildAt(0);
+    if(page instanceof SectionDrawer)((SectionDrawer)page).close();
   }
 
   private void show(View view, Runnable goBack) {
@@ -156,6 +234,11 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
+    if(code==Photos.REQUEST){
+      if(session!=null && lockedDevice()){lock();return;}
+      if(photos!=null)photos.result(result==RESULT_OK&&data!=null?data.getData():null);
+      return;
+    }
     if ((code != NEW && code != EXISTING) || result != RESULT_OK || data == null) return;
     Uri selected = data.getData();
     if (!FolderStorage.local(selected)) {
@@ -217,7 +300,8 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
                   busy = false;
                   session = active;
                   gate = null;
-                  shelf = new Shelf(this, active.book, this);
+                  photos=new Photos(this,WORK,active.store,progress);
+                  applyPalette();
                   if (recovered != null
                       && active.book.sections().stream()
                           .anyMatch(s -> s.id.equals(recovered.space)))
@@ -274,6 +358,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
         new Editor(
             this,
             this,
+            photos,
             section,
             session.book.name(section),
             note,
@@ -291,7 +376,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   public void confirmTrash(Runnable proceed) {
     if (dialog != null && dialog.isShowing()) return;
     dialog =
-        new AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("移到回收站？")
             .setMessage("你随时可以在本分区的回收站恢复这篇随笔。")
             .setNegativeButton("取消", null)
@@ -299,6 +384,36 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
             .create();
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     dialog.show();
+  }
+
+  private AlertDialog.Builder dialogBuilder(){
+    return new AlertDialog.Builder(this,kit.palette.dark?android.R.style.Theme_Material_Dialog_Alert:
+      android.R.style.Theme_Material_Light_Dialog_Alert);
+  }
+
+  @Override public void attach(UUID space,Photos.Prepared photo,Consumer<UUID> then){
+    Session current=session;
+    UUID[] saved={null};
+    progress.setVisibility(View.VISIBLE);
+    runWrite(book->saved[0]=photo.save(current.store,space),()->{
+      progress.setVisibility(View.GONE);
+      then.accept(saved[0]);
+    },()->progress.setVisibility(View.GONE),true);
+  }
+
+  @Override public void previewImage(UUID space,UUID image,Runnable remove){
+    if(dialog!=null&&dialog.isShowing())return;
+    FrameLayout frame=new FrameLayout(this);
+    int h=Math.min(kit.d(500),Math.round(getResources().getDisplayMetrics().heightPixels*.62f));
+    frame.addView(photos.tile(space,image,1920,0,false),new FrameLayout.LayoutParams(Ui.ALL,h));
+    AlertDialog.Builder builder=dialogBuilder().setView(frame).setPositiveButton("完成",null);
+    if(remove!=null)builder.setNeutralButton("移除图片",(d,w)->remove.run());
+    dialog=builder.create();
+    dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    dialog.show();
+    if(remove!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(kit.RUST);
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(kit.ACCENT);
+    dialog.setOnDismissListener(d->frame.removeAllViews());
   }
 
   private interface Operation {
@@ -330,8 +445,12 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   }
 
   @Override
-  public void saveSection(UUID id, String name, Runnable error) {
-    runWrite(book -> book.section(id, name), () -> list(id, false), error, true);
+  public void saveSection(UUID id,String name,UUID art,Photos.Prepared pending,Runnable error){
+    Session current=session;
+    progress.setVisibility(View.VISIBLE);
+    runWrite(book->book.section(id,name,pending==null?art:pending.save(current.store,id)),
+      ()->{progress.setVisibility(View.GONE);list(id,false);},
+      ()->{progress.setVisibility(View.GONE);error.run();},true);
   }
 
   @Override
@@ -349,7 +468,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   private static void commit(Session s, Record record, boolean trash) throws IOException {
     Record previous = s.book.get(record.space, record.id);
     if (previous != null && previous.deleted) return;
-    s.book.save(record.space, record.id, record.title, record.body);
+    s.book.save(record.space, record.id, record.title, record.body,record.figures);
     INTERRUPTED.remove(s.path);
     if (trash) s.book.trash(record.space, record.id, true);
   }
@@ -366,8 +485,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
         || !getSystemService(PowerManager.class).isInteractive();
   }
 
-  @Override
-  public void lock() {
+  private void lock() {
     epoch++;
     busy = false;
     if (dialog != null) {
@@ -381,6 +499,9 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
     }
     Session old = session;
     session = null;
+    photos.clear();
+    photos=null;
+    backdrop.removeAllViews();
     shelf = null;
     Record unsaved = editor == null ? null : editor.detach();
     editor = null;
@@ -407,7 +528,10 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
 
   @Override
   public void onBackPressed() {
-    if (!busy && back != null) back.run();
+    if(busy||progress.getVisibility()==View.VISIBLE)return;
+    View page=host.getChildAt(0);
+    if(page instanceof SectionDrawer&&((SectionDrawer)page).close())return;
+    if(back!=null)back.run();
   }
 
   @Override

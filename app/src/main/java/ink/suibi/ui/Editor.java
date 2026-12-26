@@ -9,6 +9,8 @@ import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import ink.suibi.domain.Record;
+import ink.suibi.domain.Figure;
+import java.util.function.Consumer;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -19,12 +21,14 @@ public final class Editor extends Ui {
 
     void closeEditor(UUID space);
 
-    void lock();
+    void attach(UUID space,Photos.Prepared photo,Consumer<UUID> done);
+    void previewImage(UUID space,UUID image,Runnable remove);
 
     void confirmTrash(Runnable proceed);
   }
 
   private final Actions actions;
+  private final Photos photos;
   private final UUID space, id;
   private final EditText title, body;
   private final TextView status, count, problem;
@@ -39,6 +43,7 @@ public final class Editor extends Ui {
   public Editor(
       Activity activity,
       Actions actions,
+      Photos photos,
       UUID space,
       String section,
       Record initial,
@@ -46,6 +51,7 @@ public final class Editor extends Ui {
       boolean recovery) {
     super(activity);
     this.actions = actions;
+    this.photos=photos;
     this.space = space;
     this.readOnly = readOnly;
     existed = initial != null;
@@ -66,15 +72,16 @@ public final class Editor extends Ui {
               });
       bar.addView(trashButton, lp(48, 48, 0));
     }
-    right(bar, "lock", "立即锁定", actions::lock);
+    if(!readOnly)bar.addView(link("完成",this::back),lp(WRAP,48,0));
     add(root, bar);
     problem = text("", 14, RUST, true);
     pad(problem, gutter, 12);
-    action(problem, 0xffffede3, 0, 0, () -> persist(false, false));
+    action(problem, SOFT, 0, 0, () -> persist(false, false));
     problem.setVisibility(View.GONE);
     add(root, problem);
     LinearLayout page = column();
     pad(page, gutter, 10);
+    page.setBackgroundColor(alpha(PAPER,124));
     LinearLayout meta = row();
     String stamp =
         new SimpleDateFormat("yyyy 年 M 月 d 日   HH:mm", Locale.CHINA)
@@ -103,9 +110,25 @@ public final class Editor extends Ui {
     rule(page);
     page.addView(body, lp(ALL, WRAP, 1));
     root.addView(scroll(page), lp(ALL, 0, 1));
+    if(!readOnly){
+      rule(root);
+      LinearLayout tools=row();
+      tools.setBackgroundColor(alpha(PAPER,242));
+      pad(tools,14,1);
+      TextView insert=link("插入图片",this::insert);
+      glyph(insert,"image",ACCENT,20);
+      tools.addView(insert,lp(WRAP,48,0));
+      tools.addView(new Space(a),lp(0,1,1));
+      tools.addView(icon("down","收起键盘",MUTED,this::hideIme),lp(48,48,0));
+      add(root,tools);
+    }
     if (existed) {
       title.setText(initial.title);
-      body.setText(initial.body);
+      SpannableStringBuilder restored=new SpannableStringBuilder(initial.body);
+      for(Figure fig:initial.figures)
+        restored.setSpan(new InlineImage(body,photos,space,fig.image),fig.offset,fig.offset+1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      body.setText(restored);
     }
     if (readOnly) {
       title.setKeyListener(null);
@@ -128,6 +151,30 @@ public final class Editor extends Ui {
       body.addTextChangedListener(changes);
       if (!existed) keyboard(body);
     }
+    body.setOnTouchListener(new View.OnTouchListener(){
+      float downX,downY;
+      @Override public boolean onTouch(View v,MotionEvent event){
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){downX=event.getX();downY=event.getY();}
+        if(event.getActionMasked()==MotionEvent.ACTION_UP
+            && Math.hypot(downX-event.getX(),downY-event.getY())<ViewConfiguration.get(a).getScaledTouchSlop()
+            && body.getLayout()!=null){
+          Layout layout=body.getLayout();
+          int y=(int)(event.getY()+body.getScrollY()-body.getTotalPaddingTop());
+          if(y<0||y>=layout.getHeight())return false;
+          int line=layout.getLineForVertical(y);
+          InlineImage[] images=body.getText().getSpans(layout.getLineStart(line),layout.getLineEnd(line),InlineImage.class);
+          if(images.length>0){
+            hideIme();
+            InlineImage image=images[0];
+            actions.previewImage(space,image.id,readOnly?null:()->remove(image));
+            body.cancelLongPress();
+            body.setPressed(false);
+            return true;
+          }
+        }
+        return false;
+      }
+    });
     updateCount();
     if (recovery) {
       revision++;
@@ -140,9 +187,41 @@ public final class Editor extends Ui {
     return root;
   }
 
+  private void insert(){
+    if(discarded||leaving||readOnly)return;
+    int cursor=body.getSelectionEnd();
+    photos.choose(root,1920,photo->actions.attach(space,photo,image->{
+      if(discarded||leaving)return;
+      Editable text=body.getText();
+      int start=cursor<0?text.length():Math.min(cursor,text.length());
+      SpannableStringBuilder block=new SpannableStringBuilder();
+      if(start>0&&text.charAt(start-1)!='\n')block.append('\n');
+      int at=block.length();
+      block.append(Figure.OBJECT);
+      block.setSpan(new InlineImage(body,photos,space,image),at,at+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      if(start==text.length()||text.charAt(start)!='\n')block.append('\n');
+      text.insert(start,block);
+      body.requestFocus();
+      body.setSelection(Math.min(text.length(),start+at+2));
+      body.post(()->{if(!discarded)body.bringPointIntoView(body.getSelectionEnd());});
+      flush();
+    }));
+  }
+
+  private void remove(InlineImage image){
+    Editable text=body.getText();
+    int start=text.getSpanStart(image);
+    if(start<0||discarded||leaving||readOnly)return;
+    int end=start+1;
+    if(end<text.length()&&text.charAt(end)=='\n')end++;
+    text.delete(start,end);
+    flush();
+  }
+
   private void updateCount() {
     Editable t = body.getText();
-    count.setText(Character.codePointCount(t, 0, t.length()) + " 字");
+    int pictures=t.getSpans(0,t.length(),InlineImage.class).length;
+    count.setText((Character.codePointCount(t,0,t.length())-pictures)+" 字"+(pictures==0?"":" · "+pictures+" 图"));
     if (trashButton != null)
       trashButton.setVisibility(
           existed || t.length() > 0 || title.length() > 0 ? View.VISIBLE : View.GONE);
@@ -168,7 +247,7 @@ public final class Editor extends Ui {
         title.getText().toString(),
         body.getText().toString(),
         System.currentTimeMillis(),
-        false);
+        false,InlineImage.collect(body.getText()),null,0);
   }
 
   private void failed() {

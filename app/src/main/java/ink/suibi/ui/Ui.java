@@ -14,23 +14,22 @@ import android.widget.*;
 import java.util.Locale;
 
 public class Ui {
-  public static final int PAPER = 0xfff9f8f3,
-      INK = 0xff1a3934,
-      GREEN = 0xff1e5e52,
-      SOFT = 0xffe5eee8,
-      MUTED = 0xff60736c,
-      HINT = 0xff7d8981,
-      LINE = 0xffdce2d9,
-      WHITE = 0xfffffefa,
-      RUST = 0xffa74d35,
-      TRANSPARENT = 0;
+  public final Palette palette;
+  public final int PAPER, INK, ACCENT, SOFT, MUTED, HINT, LINE, CARD, ON_ACCENT, RUST;
+  public static final int TRANSPARENT=0;
   public static final int ALL = -1, WRAP = -2;
   public final Activity a;
   public final int gutter = 23;
 
   public Ui(Activity activity) {
     a = activity;
+    palette=Palette.current(a);
+    PAPER=palette.paper; INK=palette.ink; ACCENT=palette.accent; SOFT=palette.soft;
+    MUTED=palette.muted; HINT=palette.hint; LINE=palette.line; CARD=palette.card;
+    ON_ACCENT=palette.onAccent; RUST=palette.danger;
   }
+
+  public static int alpha(int color,int opacity){return (color&0x00ffffff) | (opacity<<24);}
 
   public int d(float dp) {
     return Math.round(dp * a.getResources().getDisplayMetrics().density);
@@ -132,7 +131,7 @@ public class Ui {
   }
 
   public void action(View v, int fill, int border, int radius, Runnable run) {
-    int splash = fill == GREEN ? 0x44ffffff : 0x16154e40;
+    int splash = fill == ACCENT ? 0x33000000 : alpha(ACCENT, 35);
     v.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(splash),
@@ -149,10 +148,10 @@ public class Ui {
   }
 
   public TextView button(String s, String ico, boolean primary, Runnable run) {
-    TextView v = center(text(s, 16, primary ? WHITE : GREEN, true));
+    TextView v = center(text(s, 16, primary ? ON_ACCENT : ACCENT, true));
     v.setMinHeight(d(54));
     pad(v, 16, 12);
-    int color = primary ? WHITE : GREEN;
+    int color = primary ? ON_ACCENT : ACCENT;
     // Put the label and icon in one centered group.
     if (ico != null) {
       android.text.SpannableString line = new android.text.SpannableString("  " + s);
@@ -165,7 +164,7 @@ public class Ui {
       v.setText(line);
       v.setContentDescription(s);
     }
-    action(v, primary ? GREEN : WHITE, primary ? 0 : LINE, 17, run);
+    action(v, primary ? ACCENT : CARD, primary ? 0 : LINE, 17, run);
     return v;
   }
 
@@ -180,7 +179,7 @@ public class Ui {
   }
 
   public TextView link(String s, Runnable run) {
-    TextView v = center(text(s, 14, GREEN, true));
+    TextView v = center(text(s, 14, ACCENT, true));
     v.setMinHeight(d(46));
     pad(v, 8, 7);
     action(v, 0, 0, 12, run);
@@ -190,6 +189,7 @@ public class Ui {
   public LinearLayout bar(String label, Runnable back) {
     LinearLayout bar = row();
     pad(bar, 9, 5);
+    bar.setBackgroundColor(alpha(PAPER,236));
     if (back != null) bar.addView(icon("back", "返回", INK, back), lp(48, 48, 0));
     TextView head = cut(text(label, 17, INK, true), 1);
     if (back == null) head.setPadding(d(13), 0, 0, 0);
@@ -198,13 +198,16 @@ public class Ui {
   }
 
   public void right(LinearLayout bar, String icon, String desc, Runnable click) {
-    bar.addView(icon(icon, desc, GREEN, click), lp(48, 48, 0));
+    bar.addView(icon(icon, desc, ACCENT, click), lp(48, 48, 0));
   }
 
   public EditText field(String hint, boolean multi) {
     EditText edit = new EditText(a);
     edit.setBackground(null);
     edit.setTextColor(INK);
+    edit.setHighlightColor(alpha(ACCENT,75));
+    if(Build.VERSION.SDK_INT>=29 && edit.getTextCursorDrawable()!=null)
+      edit.getTextCursorDrawable().mutate().setTint(ACCENT);
     edit.setHintTextColor(HINT);
     edit.setTextSize(16);
     edit.setIncludeFontPadding(false);
@@ -223,6 +226,13 @@ public class Ui {
     if (Build.VERSION.SDK_INT >= 29)
       edit.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
     return edit;
+  }
+
+  /** Protect text over a bright or dark user photo without tinting the controls. */
+  public void protectHeader(LinearLayout page){
+    GradientDrawable wash=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+      new int[]{alpha(PAPER,224),alpha(PAPER,172),alpha(PAPER,0),alpha(PAPER,0)});
+    page.setBackground(wash);
   }
 
   public void keyboard(EditText e) {

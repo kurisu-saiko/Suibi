@@ -41,6 +41,11 @@ public class AppTest {
       return storage;
     }
 
+    void photo(Uri uri){
+      onActivityResult(ink.suibi.ui.Photos.REQUEST,uri==null?Activity.RESULT_CANCELED:Activity.RESULT_OK,
+        uri==null?null:new Intent().setData(uri));
+    }
+
     void selected(boolean create) {
       Uri local =
           Uri.parse(
@@ -268,7 +273,9 @@ public class AppTest {
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900));
     waitFor("未保存");
     waitFor("暂时无权限");
-    click("立即锁定");
+    assertNull(get("立即锁定"));
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
     waitFor("有改动未写入，请重新解锁并检查。");
     a.storage.deny = false;
     type("输入主密钥", TEST);
@@ -372,8 +379,219 @@ public class AppTest {
     idle();
     assertNull(get("解锁随笔库"));
     waitFor("第一篇");
-    click("立即锁定");
+    assertNull(get("立即锁定"));
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
     waitFor("解锁随笔库");
     assertNull(get("第一篇"));
+  }
+
+  private void unlockExisting() throws Exception {
+    waitFor("解锁随笔库");
+    type("输入主密钥",TEST);
+    click("解锁");
+    waitFor("我的分区");
+  }
+
+  private void image(String action) throws Exception {
+    click(action);
+    Intent intent=shadowOf(a).getNextStartedActivity();
+    assertEquals(Intent.ACTION_OPEN_DOCUMENT,intent.getAction());
+    assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY,false));
+    assertEquals("image/*",intent.getType());
+    Uri local=Uri.parse("content://com.android.providers.media.documents/document/image%3A125");
+    java.awt.image.BufferedImage pixels=new java.awt.image.BufferedImage(64,32,java.awt.image.BufferedImage.TYPE_INT_RGB);
+    for(int i=0;i<64;i++)pixels.setRGB(i,i%32,0xffbce3ff);
+    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+    javax.imageio.ImageIO.write(pixels,"jpg",out);
+    byte[] jpg=out.toByteArray();
+    shadowOf(a.getContentResolver()).registerInputStreamSupplier(local,()->new java.io.ByteArrayInputStream(jpg));
+    a.photo(local);
+    idle();
+  }
+
+  @Test public void themesWallpaperAndCover() throws Exception {
+    createEmptySection();
+    assertNull(get("立即锁定"));
+    click("编辑分区");
+    long original=Files.size(file);
+    image("选择插画");
+    waitFor("更换插画");
+    click("返回");
+    assertEquals(original,Files.size(file));
+    click("编辑分区");
+    image("选择插画");
+    waitFor("更换插画");
+    click("保存修改");
+    waitFor("这里还没有随笔");
+    click("返回");
+    tapVisible("主题与壁纸");
+    assertTrue(get("暖杏笺").isSelected());
+    tapVisible("星河夜");
+    assertTrue(get("星河夜").isSelected());
+    image("选择壁纸");
+    waitFor("更换壁纸");
+    assertTrue(get("壁纸浓度") instanceof SeekBar);
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
+    tapVisible("壁纸浓度");
+    int strength=((SeekBar)get("壁纸浓度")).getProgress()+5;
+    assertNotEquals(25,strength);
+    waitFor("壁纸浓度  "+strength+"%");
+    tapVisible("深海蓝");
+    assertTrue(get("深海蓝").isSelected());
+    waitFor("更换壁纸");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    assertNull(get("更换壁纸"));
+    unlockExisting();
+    click("主题与壁纸");
+    assertTrue(get("深海蓝").isSelected());
+    waitFor("壁纸浓度  "+strength+"%");
+    click("移除壁纸");
+    waitFor("选择壁纸");
+    assertTrue(get("深海蓝").isSelected());
+    click("返回");
+    click("周末记事，0 篇随笔");
+    click("编辑分区");
+    click("恢复默认插画");
+    waitFor("选择插画");
+    click("保存修改");
+    waitFor("这里还没有随笔");
+    assertFalse(a.getSharedPreferences("local",0).getAll().toString().contains("image%3A125"));
+  }
+
+  private EditText body(){
+    return (EditText)get("写下此刻的想法…");
+  }
+
+  private int images(){
+    android.text.Editable text=body().getText();
+    return text.getSpans(0,text.length(),android.text.style.ReplacementSpan.class).length;
+  }
+
+  private void waitImages(int n)throws Exception{
+    for(int i=0;i<190;i++){
+      idle();
+      if(images()==n)return;
+      Thread.sleep(24);
+    }
+    fail("Expected "+n+" image(s), text is "+body().getText());
+  }
+
+  @Test public void inlinePicturesSurviveEditingLockAndTrash() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）","画册");
+    type("写下此刻的想法…","山海");
+    body().setSelection(1);
+    image("插入图片");
+    waitImages(1);
+    assertEquals("山\n\ufffc\n海",body().getText().toString());
+    body().setSelection(body().length());
+    image("插入图片");
+    waitImages(2);
+    body().getText().insert(0,"🌕");
+    String full=body().getText().toString();
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    unlockExisting();
+    click("周末记事，1 篇随笔");
+    click("画册");
+    assertEquals(full,body().getText().toString());
+    assertEquals(2,images());
+    click("移到回收站");
+    org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();
+    waitFor("这里还没有随笔");
+    click("本分区回收站");
+    click("恢复");
+    waitFor("回收站是空的");
+    click("返回");
+    click("画册");
+    assertEquals(2,images());
+    int first=body().getText().toString().indexOf('\ufffc');
+    body().getText().delete(first,first+1);
+    click("完成");
+    waitFor("1 篇随笔   ·   最近修改在前");
+    click("画册");
+    assertEquals(1,images());
+    assertNull(get("立即锁定"));
+  }
+
+  @Test public void drawerSwitchAndCancelPicker() throws Exception {
+    createEmptySection();
+    click("返回");
+    click("新建分区");
+    type("例如，生活随记","第二分区");
+    click("创建分区");
+    waitFor("这里还没有随笔");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+    long now=SystemClock.uptimeMillis();
+    for(int i=0;i<=6;i++){
+      MotionEvent e=MotionEvent.obtain(now,now+20*i,i==0?MotionEvent.ACTION_DOWN:
+        i==6?MotionEvent.ACTION_UP:MotionEvent.ACTION_MOVE,tree().getWidth()*(.12f+i*.10f),tree().getHeight()*.47f,0);
+      try{a.dispatchTouchEvent(e);}finally{e.recycle();}
+    }
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(280));
+    tapVisible("切换到周末记事");
+    waitFor("周末记事");
+    click("切换分区");
+    waitFor("所有分区");
+    a.onBackPressed();
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(280));
+    assertNull(get("所有分区"));
+    tapVisible("写随笔");
+    type("写下此刻的想法…","仍在原页");
+    click("插入图片");
+    controller.pause().stop();
+    a.photo(null);
+    controller.restart().start().resume().visible();
+    waitFor("仍在原页");
+    assertEquals(0,images());
+    click("插入图片");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    a.photo(Uri.parse("content://local/oldChoice"));
+    waitFor("解锁随笔库");
+    assertNull(get("仍在原页"));
+  }
+
+  @Test public void imageOnlyAndSecurePreview() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    image("插入图片");
+    waitImages(1);
+    waitFor("已保存");
+    click("完成");
+    waitFor("图片随笔");
+    try(ink.suibi.vault.EncryptedStore store=ink.suibi.vault.EncryptedStore.unlock(a.storage,TEST.toCharArray());
+        ink.suibi.domain.Book book=new ink.suibi.domain.Book(store)){
+      java.util.UUID section=book.sections().get(0).id;
+      ink.suibi.domain.Record note=book.list(section,false).get(0);
+      byte[] bytes=store.picture(section,note.figures.get(0).image);
+      android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+      assertNotNull(image);
+      assertEquals(64,image.getWidth());
+      assertEquals(32,image.getHeight());
+    }
+    tapVisible("图片随笔");
+    waitImages(1);
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+    android.text.Layout layout=body().getLayout();
+    int line=layout.getLineForOffset(body().getText().toString().indexOf('\ufffc'));
+    float y=body().getTotalPaddingTop()+(layout.getLineTop(line)+layout.getLineBottom(line))*.5f-body().getScrollY();
+    long now=SystemClock.uptimeMillis();
+    for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+      MotionEvent event=MotionEvent.obtain(now,now+30*action,action,body().getWidth()/2f,y,0);
+      try{body().dispatchTouchEvent(event);}finally{event.recycle();}
+    }
+    idle();
+    android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+    assertNotNull(dialog);
+    assertTrue(dialog.isShowing());
+    assertTrue((dialog.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    assertFalse(dialog.isShowing());
   }
 }
