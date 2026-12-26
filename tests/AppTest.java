@@ -630,6 +630,7 @@ public class AppTest {
   private void createGraph(String name, String type) throws Exception {
     tapVisible("新建图");
     type("图名，例如时间图、线索图", name);
+    assertNull(get("流程图"));
     tapVisible(type);
     assertTrue(get(type).isSelected());
     tapVisible("创建并打开");
@@ -740,10 +741,10 @@ public class AppTest {
     waitFor("感情脉络");
     click("返回");
     waitFor("共 1 张图");
-    createGraph("时间图", "流程图");
+    createGraph("时间图", "图表");
     click("返回");
     waitFor("共 2 张图");
-    tapVisible("打开流程图，时间图");
+    tapVisible("打开图表，时间图");
     click("删除图谱");
     formButton("移入");
     waitFor("共 1 张图");
@@ -768,16 +769,16 @@ public class AppTest {
     click("返回");
     waitFor("共 1 张图");
     waitFor("打开思维导图，时间图");
-    assertNull(get("打开流程图，时间图"));
+    assertNull(get("打开图表，时间图"));
   }
 
   @Test
   public void graphEditingLockUndoAndDrag() throws Exception {
     createEmptySection();
     tapVisible("分区图谱");
-    createGraph("时间图", "流程图");
+    createGraph("时间图", "思维导图");
     graphGesture(.5f, .5f, .5f, .5f);
-    tapVisible("下一步");
+    tapVisible("加分支");
     ((EditText) modal("节点文字")).setText("是否出发");
     formButton("判断");
     formButton("青色");
@@ -811,8 +812,8 @@ public class AppTest {
     unlockExisting();
     click("周末记事，0 篇随笔");
     click("分区图谱");
-    waitFor("流程图  ·  3 个节点");
-    tapVisible("打开流程图，时间图");
+    waitFor("思维导图  ·  3 个节点");
+    tapVisible("打开思维导图，时间图");
     click("浏览模式");
     waitFor("回到编辑");
     click("回到编辑");
@@ -876,7 +877,7 @@ public class AppTest {
   public void graphCrossLinkAndInterruptedDraft() throws Exception {
     createEmptySection();
     click("分区图谱");
-    createGraph("线索", "流程图");
+    createGraph("线索", "思维导图");
     graphGesture(.5f, .5f, .16f, .5f);
     graphGesture(.8f, .7f, .8f, .7f);
     click("添加节点");
@@ -884,6 +885,13 @@ public class AppTest {
     formButton("添加");
     click("连线");
     graphGesture(.16f, .5f, .16f, .5f);
+    click("反向");
+    click("去箭头");
+    waitFor("加箭头");
+    click("撤销");
+    click("重做");
+    click("撤销");
+    graphGesture(.33f, .5f, .33f, .5f);
     click("编辑连线");
     ((EditText) modal("可选，例如 是、否")).setText("因果");
     formButton("保存");
@@ -905,14 +913,70 @@ public class AppTest {
     click("未保存，点此重试");
     waitFor("已保存");
     click("返回");
-    waitFor("打开流程图，重命名后");
+    waitFor("打开思维导图，重命名后");
     try (ink.suibi.domain.Book book =
         new ink.suibi.domain.Book(
             ink.suibi.vault.EncryptedStore.unlock(a.storage, TEST.toCharArray()))) {
       ink.suibi.domain.Diagram diagram =
           book.diagrams(book.sections().get(0).id, false).get(0).diagram;
       assertEquals(2, diagram.nodes.size());
-      assertEquals("因果", diagram.edges.values().iterator().next().text);
+      ink.suibi.domain.Diagram.Edge link = diagram.edges.values().iterator().next();
+      assertTrue(link.directed);
+      assertEquals("因果", link.text);
+      assertEquals("另一条线", diagram.nodes.get(link.to).text);
     }
+  }
+
+  private void enterDatum(String name, String number, boolean existing) {
+    ((EditText) modal("名称，例如周一")).setText(name);
+    ((EditText) modal("数值")).setText(number);
+    formButton(existing ? "保存" : "添加");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(95));
+    get("图谱画布").draw(new android.graphics.Canvas());
+  }
+
+  @Test
+  public void chartsEditChangeStyleAndRecover() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    createGraph("起伏", "图表");
+    assertTrue(get("柱状图").isSelected());
+    tapVisible("添加数据");
+    enterDatum("第一天", "-3.5", false);
+    tapVisible("折线图");
+    assertTrue(get("折线图").isSelected());
+    tapVisible("饼图");
+    assertTrue(get("折线图").isSelected());
+    tapVisible("编辑");
+    enterDatum("第一天", "2.5", true);
+    tapVisible("添加");
+    enterDatum("第二天", "7.5", false);
+    tapVisible("前移");
+    waitFor("后移");
+    tapVisible("饼图");
+    assertTrue(get("饼图").isSelected());
+    get("图谱画布").draw(new android.graphics.Canvas());
+    click("删除");
+    formButton("移除");
+    click("撤销");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    unlockExisting();
+    click("周末记事，0 篇随笔");
+    click("分区图谱");
+    waitFor("饼图  ·  2 项数据");
+    tapVisible("打开图表，起伏");
+    assertTrue(get("饼图").isSelected());
+    click("折线图");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+    get("图谱画布").draw(new android.graphics.Canvas());
+    graphGesture(.4f, .5f, .4f, .5f);
+    click("编辑");
+    assertEquals("第二天", ((EditText) modal("名称，例如周一")).getText().toString());
+    assertEquals("7.5", ((EditText) modal("数值")).getText().toString());
+    formButton("取消");
+    click("返回");
+    waitFor("折线图  ·  2 项数据");
   }
 }

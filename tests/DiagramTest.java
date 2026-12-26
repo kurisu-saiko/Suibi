@@ -3,6 +3,7 @@ package ink.suibi.tests;
 import static ink.suibi.tests.BookTest.*;
 
 import ink.suibi.domain.Book;
+import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram;
 import ink.suibi.domain.Diagram.*;
 import ink.suibi.domain.Record;
@@ -37,7 +38,7 @@ public final class DiagramTest {
     fails(IllegalArgumentException.class, () -> tree.add(branch, null));
     fails(
         IllegalArgumentException.class,
-        () -> tree.link(new Edge(UUID.randomUUID(), branch.id, start, "")));
+        () -> tree.link(new Edge(UUID.randomUUID(), start, branch.id, "")));
     fails(IllegalArgumentException.class, () -> new Edge(UUID.randomUUID(), start, start, ""));
     fails(
         IllegalArgumentException.class,
@@ -46,9 +47,21 @@ public final class DiagramTest {
     fails(IllegalArgumentException.class, () -> branch.move(0, Double.NEGATIVE_INFINITY));
     fails(IllegalArgumentException.class, () -> graph(a, note, "  ", root));
     Diagram flow =
-        new Diagram(Model.FLOWCHART, named.nodes.values(), named.edges.values())
+        new Diagram(Model.MIND_MAP, named.nodes.values(), named.edges.values())
             .link(new Edge(UUID.randomUUID(), branch.id, start, "返回"));
-    check(flow.edges.size() == 2);
+    check(flow.edges.size() == 2 && first.directed);
+    Edge backwards = first.reverse();
+    check(
+        backwards.to.equals(first.from)
+            && backwards.from.equals(first.to)
+            && backwards.id.equals(first.id));
+    check(!first.toggle().label("没有箭头").directed);
+    fails(IllegalArgumentException.class, () -> flow.link(first.reverse()));
+    fails(IllegalArgumentException.class, () -> flow.link(first.toggle()));
+    fails(
+        IllegalArgumentException.class,
+        () -> tree.link(first.toggle()).link(new Edge(UUID.randomUUID(), branch.id, start, "")));
+    charts();
     Path path = Files.createTempFile("graph-test", ".enc");
     FileStorage file = new FileStorage(path);
     UUID id = UUID.randomUUID(), second = UUID.randomUUID();
@@ -91,7 +104,7 @@ public final class DiagramTest {
         Diagram restored = book.get(a, id).diagram;
         check(
             restored.model == Model.MIND_MAP
-                && book.get(a, second).diagram.model == Model.FLOWCHART);
+                && book.get(a, second).diagram.model == Model.MIND_MAP);
         check(book.get(a, second).diagram.edges.size() == 2);
         Node n = restored.nodes.get(branch.id);
         check(
@@ -141,6 +154,49 @@ public final class DiagramTest {
       check(book.diagrams(a, false).size() == 2000 && book.sections().get(0).count == 0);
     }
     System.out.println("PASS diagrams: " + assertions + " assertions");
+  }
+
+  private static void charts() throws Exception {
+    Chart.Datum one = new Chart.Datum(UUID.randomUUID(), "秘密数列甲", "12345.67890123456789");
+    Chart.Datum two = new Chart.Datum(UUID.randomUUID(), "乙", "-4.0");
+    Chart bar = Diagram.start(Model.CHART, "记录").chart.put(one).put(two);
+    check(bar.style == Chart.Style.BAR && bar.data.size() == 2);
+    check(bar.move(two.id, 0).data.get(0) == two && bar.data.get(0) == one);
+    fails(IllegalArgumentException.class, () -> bar.with(Chart.Style.PIE));
+    fails(IllegalArgumentException.class, () -> new Chart.Datum(one.id, "a", "NaN"));
+    fails(IllegalArgumentException.class, () -> new Chart.Datum(one.id, "a", "1E9999"));
+    fails(IllegalArgumentException.class, () -> new Chart.Datum(one.id, " ", "0"));
+    fails(
+        IllegalArgumentException.class, () -> new Chart(Chart.Style.LINE, Arrays.asList(one, one)));
+    fails(UnsupportedOperationException.class, () -> bar.data.clear());
+    Chart pie = bar.put(new Chart.Datum(two.id, "乙", "5")).with(Chart.Style.PIE);
+    check(pie.data.size() == 2 && pie.indexOf(two.id) == 1 && pie.remove(two.id).data.size() == 1);
+    Path path = Files.createTempFile("chart-v2", ".enc");
+    FileStorage file = new FileStorage(path);
+    try {
+      EncryptedStore store = EncryptedStore.create(file, TEST.toCharArray());
+      try (Book book = new Book(store)) {
+        book.section(a, "图表");
+        book.section(b, "独立");
+        book.put(graph(a, note, "本月", Diagram.chart(bar)));
+        book.put(graph(a, note, "本月", Diagram.chart(pie)));
+        check(book.diagrams(b, false).isEmpty() && book.list(a, false).isEmpty());
+        fails(SecurityException.class, () -> book.get(b, note));
+        check(
+            store.recoverDraft(store.protectDraft(book.get(a, note))).diagram.chart.style
+                == Chart.Style.PIE);
+        book.trash(a, note, true);
+      }
+      check(!new String(Files.readAllBytes(path), StandardCharsets.UTF_8).contains("秘密数列甲"));
+      try (Book book = reopen(file)) {
+        book.trash(a, note, false);
+        Chart saved = book.get(a, note).diagram.chart;
+        check(saved.style == Chart.Style.PIE && saved.data.get(0).id.equals(one.id));
+        check(saved.data.get(0).value.equals(one.value) && saved.data.get(1).number().equals("5"));
+      }
+    } finally {
+      Files.deleteIfExists(path);
+    }
   }
 
   private static void viewport() {

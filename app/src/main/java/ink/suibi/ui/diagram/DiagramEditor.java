@@ -23,6 +23,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
   private final DiagramForms forms;
   private final LinearLayout root, menu;
   private final DiagramCanvas canvas;
+  private final ChartControls chartControls;
   private final TextView title, status, percent, mode;
   private final View undo, redo;
   private final Deque<Record> past = new ArrayDeque<>(), future = new ArrayDeque<>();
@@ -77,6 +78,11 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
             });
     if (!readOnly) info.addView(mode, lp(WRAP, 46, 0));
     add(root, info);
+    chartControls =
+        initial.diagram.chart == null
+            ? null
+            : new ChartControls(a, forms, (chart, id) -> change(Diagram.chart(chart), id));
+    if (chartControls != null) add(root, chartControls.styles);
     rule(root);
     canvas = new DiagramCanvas(this, initial.diagram, this);
     root.addView(canvas, lp(ALL, 0, 1));
@@ -133,7 +139,8 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     Diagram g = current.diagram;
     Node node = g.nodes.get(selected);
     Edge edge = g.edges.get(selected);
-    if (node == null && edge == null) selected = null;
+    if (node == null && edge == null && (g.chart == null || g.chart.indexOf(selected) < 0))
+      selected = null;
     canvas.display(g, selected, !browsing && connecting == null);
     title.setText(current.title);
     mode.setText(browsing ? "回到编辑" : "浏览模式");
@@ -143,10 +150,14 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     undo.setAlpha(undo.isEnabled() ? 1 : .33f);
     redo.setAlpha(redo.isEnabled() ? 1 : .33f);
     menu.removeAllViews();
+    if (chartControls != null) {
+      chartControls.bind(g.chart, selected, menu, browsing);
+      if (!browsing) return;
+    }
     if (browsing) {
       hint("拖动画面  ·  双指缩放  ·  点比例回到 100%");
     } else if (connecting != null) {
-      hint(g.model == Model.FLOWCHART ? "点目标节点，箭头指向它" : "点另一个节点完成连线");
+      hint("点目标节点，箭头指向它");
       option(
           "取消连线",
           false,
@@ -155,7 +166,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
             render();
           });
     } else if (node != null) {
-      option(g.model == Model.MIND_MAP ? "加分支" : "下一步", true, () -> addNode(node));
+      option("加分支", true, () -> addNode(node));
       option("编辑", false, () -> editNode(node));
       option(
           "连线",
@@ -181,10 +192,20 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
                   edge.text,
                   true,
                   description -> change(g.link(edge.label(description)), edge.id)));
+      if (edge.directed) option("反向", false, () -> redirect(edge.reverse()));
+      option(edge.directed ? "去箭头" : "加箭头", false, () -> redirect(edge.toggle()));
       option("移除连线", false, () -> change(g.remove(edge.id), null));
     } else {
       hint(g.nodes.isEmpty() ? "先添加第一个节点" : "点选节点或线  ·  拖动空白处平移");
       option("添加节点", true, () -> addNode(null));
+    }
+  }
+
+  private void redirect(Edge edge) {
+    try {
+      change(current.diagram.link(edge), edge.id);
+    } catch (IllegalArgumentException duplicate) {
+      toast("已存在反向连线，请先移除其中一条");
     }
   }
 
@@ -198,7 +219,6 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
   }
 
   private void addNode(Node parent) {
-    Model model = current.diagram.model;
     Tone[] tones = Tone.values();
     Tone color =
         parent != null && parent.tone != Tone.THEME
@@ -206,7 +226,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
             : tones[current.diagram.nodes.size() % tones.length];
     forms.node(
         null,
-        model == Model.MIND_MAP ? Shape.TOPIC : Shape.STEP,
+        Shape.TOPIC,
         color,
         (text, shape, tone) -> {
           UUID source = parent == null ? null : parent.id;
@@ -230,6 +250,15 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
   @Override
   public void tap(UUID hit) {
     if (browsing || leaving) return;
+    if (chartControls != null) {
+      if (hit != null && hit.equals(selected))
+        chartControls.edit(current.diagram.chart.data.get(current.diagram.chart.indexOf(hit)));
+      else {
+        selected = hit;
+        render();
+      }
+      return;
+    }
     if (connecting != null) {
       if (!current.diagram.nodes.containsKey(hit) || connecting.equals(hit)) {
         toast("请点另一个节点");

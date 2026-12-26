@@ -25,7 +25,7 @@ final class DiagramCanvas extends View {
   private final float density;
   private final int slop;
   private Diagram graph;
-  private DiagramPainter painter;
+  private CanvasContent painter;
   private UUID selected;
   private boolean canMove, fitPending = true;
   private Node held;
@@ -51,6 +51,9 @@ final class DiagramCanvas extends View {
 
   void display(Diagram graph, UUID id, boolean canMove) {
     if (this.graph != graph) {
+      if (graph.chart != null
+          && (graph.chart.style != this.graph.chart.style
+              || graph.chart.data.size() != this.graph.chart.data.size())) fitPending = true;
       this.graph = graph;
       painter = null;
     }
@@ -59,8 +62,10 @@ final class DiagramCanvas extends View {
     invalidate();
   }
 
-  private DiagramPainter painter() {
-    if (painter == null) painter = new DiagramPainter(ui, graph);
+  private CanvasContent painter() {
+    if (painter == null)
+      painter =
+          graph.chart == null ? new DiagramPainter(ui, graph) : new ChartPainter(ui, graph.chart);
     return painter;
   }
 
@@ -100,7 +105,8 @@ final class DiagramCanvas extends View {
     Node source = graph.nodes.get(parent);
     double x = source == null ? camera.worldX(0) : source.x,
         y = source == null ? camera.worldY(0) : source.y;
-    return painter().place(new Node(UUID.randomUUID(), label, x, y, shape, tone), parent);
+    return ((DiagramPainter) painter())
+        .place(new Node(UUID.randomUUID(), label, x, y, shape, tone), parent);
   }
 
   void reveal(Node node, Node source) {
@@ -126,7 +132,7 @@ final class DiagramCanvas extends View {
     if (fitPending) fit();
     float zoom = (float) camera.zoom();
     float cx = getWidth() / 2f, cy = getHeight() / 2f;
-    if (events != null) {
+    if (events != null && graph.chart == null) {
       float step = 24 * zoom;
       while (step < 17) step *= 2;
       while (step > 38) step /= 2;
@@ -162,7 +168,7 @@ final class DiagramCanvas extends View {
 
   private void cancelDrag() {
     if (held != null && dragged) {
-      painter().move(held.id, (float) held.x, (float) held.y);
+      ((DiagramPainter) painter()).move(held.id, (float) held.x, (float) held.y);
       invalidate();
     }
     held = null;
@@ -218,7 +224,7 @@ final class DiagramCanvas extends View {
         if (held != null) {
           moveX = held.x + (x - downX) / density / camera.zoom();
           moveY = held.y + (y - downY) / density / camera.zoom();
-          painter().move(held.id, (float) moveX, (float) moveY);
+          ((DiagramPainter) painter()).move(held.id, (float) moveX, (float) moveY);
         } else camera.pan((x - previousX) / density, (y - previousY) / density);
         previousX = x;
         previousY = y;

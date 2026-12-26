@@ -7,7 +7,7 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.UUID;
 
-/** Binary contract checks. The fixed offsets are part of schema v1, independent of enum order. */
+/** Binary contract checks. The fixed offsets are part of the schema, independent of enum order. */
 public final class SchemaTest {
   private static int count;
 
@@ -30,8 +30,29 @@ public final class SchemaTest {
     Record doc =
         Record.diagram(space, id, "A", Diagram.start(Diagram.Model.MIND_MAP, "Z"), 378, true);
     byte[] bytes = RecordCodec.encode(doc);
-    check(bytes[0] == 7 && bytes[47] == 0 && bytes[48] == 1 && bytes[49] == 1);
+    check(bytes[0] == 7 && bytes[47] == 0 && bytes[48] == 2 && bytes[49] == 1);
     check(ByteBuffer.wrap(bytes).getInt(50) == 1);
+    byte[] legacy = bytes.clone();
+    legacy[48] = 1;
+    legacy[49] = 2;
+    check(RecordCodec.decode(legacy).diagram.model == Diagram.Model.MIND_MAP);
+    legacy[48] = 2;
+    invalid(legacy);
+    Record chart =
+        Record.diagram(space, id, "A", Diagram.start(Diagram.Model.CHART, "A"), 1, false);
+    byte[] sample = RecordCodec.encode(chart);
+    check(sample[49] == 3 && sample[50] == 1);
+    sample[50] = 99;
+    invalid(sample);
+    UUID root = doc.diagram.nodes.keySet().iterator().next();
+    Diagram linked =
+        doc.diagram.add(
+            new Diagram.Node(UUID.randomUUID(), "B", 2, 3, Diagram.Shape.TOPIC, Diagram.Tone.ROSE),
+            root);
+    byte[] directed = RecordCodec.encode(Record.diagram(space, id, "A", linked, 1, false));
+    check(RecordCodec.decode(directed).diagram.edges.values().iterator().next().directed);
+    directed[directed.length - 1] = 2;
+    invalid(directed);
     check(bytes[86] == 1 && bytes[87] == 1);
     Record read = RecordCodec.decode(bytes);
     check(read.deleted && read.space.equals(space) && read.id.equals(id) && read.modified == 378);

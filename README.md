@@ -1,24 +1,26 @@
 # 随笔 · Suibi
 
-**测试版 v1.2.0-beta.1**　当前版本和此前版本均为测试版，项目尚未发布正式版。
+**测试版 v1.2.0-beta.2**　当前版本和此前版本均为测试版，项目尚未发布正式版。
 
-一款完全离线的 Android 随笔应用。用一把主密钥打开本机随笔库，按分区整理图文随笔、思维导图和流程图。
+一款完全离线的 Android 随笔应用。用一把主密钥打开本机随笔库，按分区整理图文随笔、思维导图和数据图表。
 
-[GitHub 公开测试包](https://github.com/kurisu-saiko/Suibi/releases)　·　[使用说明](docs/使用说明.md)　·　[数据格式](docs/数据格式.md)　·　[验证记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
+**[下载 v1.2.0-beta.2 签名 APK](https://github.com/kurisu-saiko/Suibi/releases/download/v1.2.0-beta.2/Suibi-1.2.0-beta.2.apk)**　·　[测试版说明](https://github.com/kurisu-saiko/Suibi/releases/tag/v1.2.0-beta.2)　·　[使用说明](docs/使用说明.md)　·　[数据格式](docs/数据格式.md)　·　[验证记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
 
 ## 快速开始
 
-1. 在 Android 8.0 或更高版本的手机上打开 `Suibi-1.2.0-beta.1.apk`。已安装同签名 v1.0.x 或 v1.1 测试版的用户可以直接覆盖安装，无需卸载或清除数据。
+1. 在 Android 8.0 或更高版本的手机上打开 `Suibi-1.2.0-beta.2.apk`。已安装同签名旧测试版的用户可以直接覆盖安装，无需卸载或清除数据。
 2. 首次使用时创建随笔库。建议选择手机内部存储的独立文件夹，例如 `Documents/Suibi`。
 3. 设置并确认主密钥。创建分区，点「写随笔」。标题可留空，编辑器会自动保存。
-4. 进入分区后点「图谱」→「新建图」。填写图名，选择思维导图或流程图，点「创建并打开」。
+4. 进入分区后点「图谱」→「新建图」。填写图名，选择思维导图或图表，点「创建并打开」。
 
-**升级提示**　仅解锁旧库不改写文件。首次保存图谱后，v1.1 及更早版本将无法读取新记录。请继续使用支持图谱的版本。
+**升级提示**　仅解锁旧库不改写文件。旧流程图将作为带方向的思维导图打开，保留节点、坐标、箭头和说明。保存新格式图谱后请勿降级，旧版不能完整读取新记录。
 
 **请妥善保管主密钥和唯一的加密文件 `vault.enc`。** 没有备份或密钥找回功能。卸载重装后，如果文件仍然完整，可以选择「打开已有随笔库」，重新授权原文件夹并输入原密钥。
 
 ## 功能和隐私
 
+- 思维导图可以用箭头表达顺序。点连线可反向、去掉或加上箭头，也能保留文字说明。旧版无向连线保持原样。
+- 图表支持柱状图、折线图和饼图。输入名称和数值，按需调整顺序或切换样式。含负数时使用柱状图或折线图。
 - 每个分区有自己的图谱列表和图谱回收站。可创建多张独立命名的图，不预设张数上限。支持自由拖动节点、添加分支、带文字的连线、节点配色与形状、撤销和重做。
 - 双指缩放范围为 5% 到 3200%。拖动空白区域平移，浏览模式允许从任意位置起手。点比例回到 100%，点四角图标查看全图。
 - 内置「暖杏笺」「星河夜」「深海蓝」。在分区首页点「外观」，可单独选择本机壁纸并调节浓度。切换主题保留壁纸。
@@ -39,10 +41,10 @@
 | vault | 纯 Java 加密层。EncryptedStore 实现 Store 和 Pictures，Crypto 封装密码库调用，RecordCodec 处理带版本的记录格式。Storage 隔离载体差异。 |
 | app | Android 集成。FolderStorage 只接收系统本机主存储的文件夹授权。MainActivity 组装会话并串行处理写入。 |
 | app 的 ui 包 | Gate、Shelf、Editor 分别负责解锁、分区与写作。Appearance、Palette 和 Landscape 管理外观。Photos 与 InlineImage 处理本机选图、按需解码和正文排版。SectionDrawer 负责分区导航。 |
-| app 的 ui/diagram 包 | DiagramLibrary 管理分区图谱。DiagramEditor 与 DiagramForms 负责编辑。DiagramCanvas 处理手势，DiagramPainter 负责矢量绘制和命中检测。 |
+| app 的 ui/diagram 包 | DiagramLibrary 管理分区图谱。DiagramEditor 与 DiagramForms 负责编辑。DiagramCanvas 处理手势，DiagramPainter 和 ChartPainter 分别负责思维导图、数据图表的绘制和命中检测。 |
 | tests | 内存与文件实现的同组测试、异常写入检查、Android 生命周期和发布包解析测试。 |
 
-跨类型读取、创建、修改请参见[数据格式](docs/数据格式.md)。Book.documents 支持查询同一分区内的随笔和图谱，Book.put 使用不可变快照写入。DiagramCodec 以明确的载荷版本保存节点和连线。不要给界面增加可绕过分区的读取接口。换存储系统时实现 Storage。改变密钥参数、文件编码或记录语义时需要保留旧格式读取路径，并先验证原库能正常打开。
+跨类型读取、创建、修改请参见[数据格式](docs/数据格式.md)。Book.documents 支持查询同一分区内的随笔和图谱，Book.put 使用不可变快照写入。DiagramCodec 以明确的载荷版本保存节点、连线和图表数据。不要给界面增加可绕过分区的读取接口。换存储系统时实现 Storage。改变密钥参数、文件编码或记录语义时需要保留旧格式读取路径，并先验证原库能正常打开。
 
 ## 构建
 
@@ -53,16 +55,16 @@
 ./gradlew :app:testDebugUnitTest
 ```
 
-发布包解析测试需要额外传入 APK 的绝对路径，例如运行 `./gradlew :app:testDebugUnitTest -Dsuibi.test.apk=/path/to/Suibi-1.2.0-beta.1.apk`。没有指定文件时跳过此项。
+发布包解析测试需要额外传入 APK 的绝对路径，例如运行 `./gradlew :app:testDebugUnitTest -Dsuibi.test.apk=/path/to/Suibi-1.2.0-beta.2.apk`。没有指定文件时跳过此项。
 
-v1.2.0-beta.1 的测试 APK 由 Linux ARM64 构建脚本生成。将 Java 17、aapt2、zipalign、python3 放入 PATH，设置 ANDROID_JAR、BC_JAR、R8_JAR 和 APKSIGNER_JAR。资源工具如果不支持平台 35 的资源表，可用 RES_JAR 指向平台 34 的 android.jar。
+v1.2.0-beta.2 的测试 APK 由 Linux ARM64 构建脚本生成。将 Java 17、aapt2、zipalign、python3 放入 PATH，设置 ANDROID_JAR、BC_JAR、R8_JAR 和 APKSIGNER_JAR。资源工具如果不支持平台 35 的资源表，可用 RES_JAR 指向平台 34 的 android.jar。
 
 ```sh
 ./tools/test.sh
 ./tools/package.sh
 ```
 
-产物在 `build/release/Suibi-1.2.0-beta.1.apk`。tools/package.sh 默认在本机用户目录下的 .local/share/suibi-signing 生成或复用签名密钥，可指定 KEY_DIR。签名私钥和密码均未打入源码包。该密钥只用于签发 APK，和用户的随笔主密钥完全独立。覆盖安装需要相同签名，重新生成签名的自编译版本不能直接覆盖已安装的发布版。
+产物在 `build/release/Suibi-1.2.0-beta.2.apk`。tools/package.sh 默认在本机用户目录下的 .local/share/suibi-signing 生成或复用签名密钥，可指定 KEY_DIR。签名私钥和密码均未打入源码包。该密钥只用于签发 APK，和用户的随笔主密钥完全独立。覆盖安装需要相同签名，重新生成签名的自编译版本不能直接覆盖已安装的发布版。
 
 本版已验证 Linux 脚本构建路径。Android Studio 的 Gradle 构建路径尚未单独验证。
 

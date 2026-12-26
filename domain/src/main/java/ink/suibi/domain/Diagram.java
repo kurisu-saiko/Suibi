@@ -7,12 +7,12 @@ import java.util.*;
  * selection, preview bitmaps and theme are deliberately not part of it.
  */
 public final class Diagram {
-  public static final int SCHEMA = 1;
+  public static final int SCHEMA = 2;
 
   // Stable wire values. Never persist a Java ordinal or a translated label.
   public enum Model {
     MIND_MAP(1),
-    FLOWCHART(2);
+    CHART(3); // 2 is reserved for legacy flowcharts.
     public final int code;
 
     Model(int code) {
@@ -83,7 +83,14 @@ public final class Diagram {
     public final UUID id, from, to;
     public final String text;
 
+    public final boolean directed;
+
     public Edge(UUID id, UUID from, UUID to, String text) {
+      this(id, from, to, text, true);
+    }
+
+    public Edge(UUID id, UUID from, UUID to, String text, boolean directed) {
+      this.directed = directed;
       if (id == null || from == null || to == null || from.equals(to) || text == null)
         throw new IllegalArgumentException("Invalid edge");
       this.id = id;
@@ -92,17 +99,40 @@ public final class Diagram {
       this.text = text;
     }
 
+    public Edge reverse() {
+      return new Edge(id, to, from, text, true);
+    }
+
+    public Edge toggle() {
+      return new Edge(id, from, to, text, !directed);
+    }
+
     public Edge label(String text) {
-      return new Edge(id, from, to, text);
+      return new Edge(id, from, to, text, directed);
     }
   }
 
   public final Model model;
+  public final Chart chart;
+
+  private Diagram(Chart chart) {
+    this.chart = Objects.requireNonNull(chart);
+    model = Model.CHART;
+    nodes = Collections.emptyMap();
+    edges = Collections.emptyMap();
+  }
+
+  public static Diagram chart(Chart chart) {
+    return new Diagram(chart);
+  }
+
   public final Map<UUID, Node> nodes;
   public final Map<UUID, Edge> edges;
 
   public Diagram(Model model, Collection<Node> nodes, Collection<Edge> edges) {
     this.model = Objects.requireNonNull(model);
+    if (model != Model.MIND_MAP) throw new IllegalArgumentException("Expected node model");
+    chart = null;
     Map<UUID, Node> n = new LinkedHashMap<>();
     Map<UUID, Edge> e = new LinkedHashMap<>();
     for (Node node : nodes)
@@ -115,21 +145,16 @@ public final class Diagram {
           || e.put(link.id, link) != null
           || !links.add(Arrays.asList(link.from, link.to)))
         throw new IllegalArgumentException("Duplicate or dangling edge");
-      if (model == Model.MIND_MAP) links.add(Arrays.asList(link.to, link.from));
+      if (!link.directed && !links.add(Arrays.asList(link.to, link.from)))
+        throw new IllegalArgumentException("Ambiguous edge");
     }
     this.nodes = Collections.unmodifiableMap(n);
     this.edges = Collections.unmodifiableMap(e);
   }
 
   public static Diagram start(Model model, String topic) {
-    Node root =
-        new Node(
-            UUID.randomUUID(),
-            topic,
-            0,
-            0,
-            model == Model.MIND_MAP ? Shape.TOPIC : Shape.TERMINAL,
-            Tone.THEME);
+    if (model == Model.CHART) return chart(new Chart(Chart.Style.BAR, Collections.emptyList()));
+    Node root = new Node(UUID.randomUUID(), topic, 0, 0, Shape.TOPIC, Tone.THEME);
     return new Diagram(model, Collections.singletonList(root), Collections.emptyList());
   }
 

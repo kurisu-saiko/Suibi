@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.view.*;
 import android.widget.*;
 import ink.suibi.domain.Book;
+import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram;
 import ink.suibi.domain.Record;
 import ink.suibi.ui.Ui;
@@ -38,7 +39,7 @@ public final class DiagramLibrary extends Ui {
   }
 
   static String kind(Diagram.Model type) {
-    return type == Diagram.Model.MIND_MAP ? "思维导图" : "流程图";
+    return type == Diagram.Model.MIND_MAP ? "思维导图" : "图表";
   }
 
   private View preview(Diagram graph, int width, int height) {
@@ -50,28 +51,32 @@ public final class DiagramLibrary extends Ui {
   }
 
   private Diagram example(Diagram.Model type) {
-    boolean flow = type == Diagram.Model.FLOWCHART;
-    Diagram graph = Diagram.start(type, flow ? "开始" : "主题");
-    UUID root = graph.nodes.keySet().iterator().next(), other = UUID.randomUUID();
+    if (type == Diagram.Model.CHART) {
+      return Diagram.chart(
+          new Chart(
+              Chart.Style.BAR,
+              Arrays.asList(
+                  new Chart.Datum(UUID.randomUUID(), "一月", "2"),
+                  new Chart.Datum(UUID.randomUUID(), "二月", "5"),
+                  new Chart.Datum(UUID.randomUUID(), "三月", "3"),
+                  new Chart.Datum(UUID.randomUUID(), "四月", "7"))));
+    }
+    Diagram graph = Diagram.start(type, "主题");
+    UUID root = graph.nodes.keySet().iterator().next();
     graph =
         graph.add(
             new Diagram.Node(
-                other,
-                flow ? "判断" : "时间",
-                flow ? 174 : 192,
-                flow ? 0 : -64,
-                flow ? Diagram.Shape.DECISION : Diagram.Shape.TOPIC,
-                Diagram.Tone.BLUE),
+                UUID.randomUUID(), "时间", 192, -64, Diagram.Shape.TOPIC, Diagram.Tone.BLUE),
             root);
     return graph.add(
-        new Diagram.Node(
-            UUID.randomUUID(),
-            flow ? "结束" : "线索",
-            flow ? 348 : 192,
-            flow ? 0 : 64,
-            flow ? Diagram.Shape.TERMINAL : Diagram.Shape.TOPIC,
-            Diagram.Tone.JADE),
-        flow ? other : root);
+        new Diagram.Node(UUID.randomUUID(), "线索", 192, 64, Diagram.Shape.TOPIC, Diagram.Tone.JADE),
+        root);
+  }
+
+  private String summary(Diagram graph) {
+    if (graph.model == Diagram.Model.CHART)
+      return ChartControls.name(graph.chart.style) + "  ·  " + graph.chart.data.size() + " 项数据";
+    return kind(graph.model) + "  ·  " + graph.nodes.size() + " 个节点";
   }
 
   public View page(boolean trash, int firstPosition) {
@@ -129,12 +134,7 @@ public final class DiagramLibrary extends Ui {
               card.addView(preview(graph, 90, 80));
               pad(body, 12, 0);
               add(body, cut(text(item.title, 17, INK, true), 2));
-              add(
-                  body,
-                  text(
-                      kind(graph.model) + "  ·  " + graph.nodes.size() + " 个节点", 13, ACCENT, false),
-                  WRAP,
-                  7);
+              add(body, text(summary(graph), 13, ACCENT, false), WRAP, 7);
               String date =
                   new SimpleDateFormat("yyyy.MM.dd   HH:mm", Locale.CHINA)
                       .format(new Date(item.modified));
@@ -206,14 +206,14 @@ public final class DiagramLibrary extends Ui {
     for (Diagram.Model type : Diagram.Model.values()) {
       LinearLayout frame = row();
       pad(frame, 12, 12);
-      boolean flow = type == Diagram.Model.FLOWCHART;
+      boolean chart = type == Diagram.Model.CHART;
       frame.setTag(type);
       frame.setContentDescription(kind(type));
       frame.addView(preview(example(type), 109, 78));
       LinearLayout info = column();
       info.setPadding(d(14), 0, 0, 0);
       add(info, text(kind(type), 17, INK, true));
-      add(info, small(flow ? "用箭头表示先后顺序和判断分支" : "从一个主题出发，展开相关线索"), WRAP, 7);
+      add(info, small(chart ? "用柱状图、折线图或饼图展示数据" : "展开分支，用箭头标明先后顺序"), WRAP, 7);
       frame.addView(info, lp(0, WRAP, 1));
       frame.setOnClickListener(
           v -> {
@@ -225,7 +225,7 @@ public final class DiagramLibrary extends Ui {
       add(choices, frame, WRAP, 12);
     }
     refresh.run();
-    add(content, small("创建图谱后，请继续使用 1.2 或更高版本打开此库。"), WRAP, 16);
+    add(content, small("保存后请继续使用本版或更新版本打开此库。"), WRAP, 16);
     LinearLayout foot = column();
     pad(foot, gutter, 14);
     TextView create = button("创建并打开", "check", true, () -> {});
@@ -239,8 +239,7 @@ public final class DiagramLibrary extends Ui {
           }
           create.setEnabled(false);
           hideIme();
-          Diagram graph =
-              Diagram.start(selected[0], selected[0] == Diagram.Model.MIND_MAP ? title : "开始");
+          Diagram graph = Diagram.start(selected[0], title);
           events.createDiagram(
               Record.diagram(
                   scope, UUID.randomUUID(), title, graph, System.currentTimeMillis(), false),

@@ -8,15 +8,13 @@ import ink.suibi.ui.Ui;
 import java.util.*;
 
 /** Graph-space drawing, layout and hit testing shared by the editor and list previews. */
-final class DiagramPainter {
+final class DiagramPainter implements CanvasContent {
   private final Ui ui;
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Path outline = new Path();
   private final List<Box> boxes = new ArrayList<>();
   private final Map<UUID, Box> byId = new HashMap<>();
   private final List<Wire> wires = new ArrayList<>();
-  private final boolean flow;
-  private final float[] point = new float[2], tangent = new float[2];
 
   static int color(Ui u, Tone tone) {
     boolean night = u.palette.dark;
@@ -148,7 +146,23 @@ final class DiagramPainter {
     final Edge edge;
     final Box a, b;
     final Path path = new Path(), arrow = new Path();
-    final PathMeasure measure = new PathMeasure();
+    // One cubic controls the visible line, the arrow tangent, label and tap targets.
+    PointF start, end;
+    float ax, ay, bx, by;
+
+    private float at(float a, float b, float c, float d, float t) {
+      float u = 1 - t;
+      return a * u * u * u + 3 * b * u * u * t + 3 * c * u * t * t + d * t * t * t;
+    }
+
+    private float x(float t) {
+      return at(start.x, ax, bx, end.x, t);
+    }
+
+    private float y(float t) {
+      return at(start.y, ay, by, end.y, t);
+    }
+
     final RectF caption = new RectF();
     final StaticLayout label;
     final boolean paired;
@@ -165,57 +179,71 @@ final class DiagramPainter {
     void route() {
       float dx = b.rect.centerX() - a.rect.centerX(), dy = b.rect.centerY() - a.rect.centerY();
       boolean horizontal = Math.abs(dx) >= Math.abs(dy);
-      float u = flow ? dx : horizontal ? dx : 0, v = flow ? dy : horizontal ? 0 : dy;
+      float u = paired ? dx : horizontal ? dx : 0, v = paired ? dy : horizontal ? 0 : dy;
       float bow = paired ? Math.min(.6f, 68f / Math.max(1, (float) Math.hypot(dx, dy))) : 0;
       PointF s = a.port(u - v * bow, v + u * bow), t = b.port(-u - v * bow, -v + u * bow);
+      start = s;
+      end = t;
+      if (paired) {
+        float qx = (s.x + t.x - dy * bow) / 2, qy = (s.y + t.y + dx * bow) / 2;
+        ax = (s.x + 2 * qx) / 3;
+        ay = (s.y + 2 * qy) / 3;
+        bx = (t.x + 2 * qx) / 3;
+        by = (t.y + 2 * qy) / 3;
+      } else if (horizontal) {
+        ax = bx = (s.x + t.x) * .5f;
+        ay = s.y;
+        by = t.y;
+      } else {
+        ay = by = (s.y + t.y) * .5f;
+        ax = s.x;
+        bx = t.x;
+      }
       path.rewind();
       path.moveTo(s.x, s.y);
-      if (flow) {
-        if (paired) path.quadTo((s.x + t.x - dy * bow) / 2, (s.y + t.y + dx * bow) / 2, t.x, t.y);
-        else path.lineTo(t.x, t.y);
-      } else if (horizontal) {
-        float mid = (s.x + t.x) * .5f;
-        path.cubicTo(mid, s.y, mid, t.y, t.x, t.y);
-      } else {
-        float mid = (s.y + t.y) * .5f;
-        path.cubicTo(s.x, mid, t.x, mid, t.x, t.y);
-      }
-      measure.setPath(path, false);
-      float len = measure.getLength();
+      path.cubicTo(ax, ay, bx, by, t.x, t.y);
       arrow.rewind();
-      if (flow && len > 1 && measure.getPosTan(len, point, tangent)) {
-        float x = t.x - tangent[0] * 10, y = t.y - tangent[1] * 10;
+      float vx = t.x - bx, vy = t.y - by;
+      if (vx == 0 && vy == 0) {
+        vx = t.x - ax;
+        vy = t.y - ay;
+      }
+      float norm = (float) Math.hypot(vx, vy);
+      if (edge.directed && norm > .0001f) {
+        vx /= norm;
+        vy /= norm;
+        float x = t.x - vx * 11, y = t.y - vy * 11;
         arrow.moveTo(t.x, t.y);
-        arrow.lineTo(x - 4.6f * tangent[1], y + 4.6f * tangent[0]);
-        arrow.lineTo(x + 4.6f * tangent[1], y - 4.6f * tangent[0]);
+        arrow.lineTo(x - 5 * vy, y + 5 * vx);
+        arrow.lineTo(x + 5 * vy, y - 5 * vx);
         arrow.close();
       }
       if (label != null) {
-        if (!measure.getPosTan(len * .5f, point, null)) {
-          point[0] = (s.x + t.x) / 2;
-          point[1] = (s.y + t.y) / 2;
-        }
         float w = label.getWidth() / 2f + 6, h = label.getHeight() / 2f + 4;
-        caption.set(point[0] - w, point[1] - h, point[0] + w, point[1] + h);
+        float cx = x(.5f), cy = y(.5f);
+        if (horizontal && Math.abs(t.x - s.x) < 2 * w + 28) cy -= h + 12;
+        if (!horizontal && Math.abs(t.y - s.y) < 2 * h + 28) cx += w + 12;
+        caption.set(cx - w, cy - h, cx + w, cy + h);
       }
     }
 
     boolean hit(float x, float y, float tolerance) {
       if (caption.contains(x, y)) return true;
-      float len = measure.getLength(), px = 0, py = 0;
-      for (int i = 0; i <= 24; i++) {
-        if (!measure.getPosTan(len * i / 24, point, null)) break;
-        float dx = point[0] - px, dy = point[1] - py;
-        if (i > 0) {
-          float t =
-              Math.max(
-                  0,
-                  Math.min(
-                      1, ((x - px) * dx + (y - py) * dy) / Math.max(.00001f, dx * dx + dy * dy)));
-          if (Math.hypot(x - px - t * dx, y - py - t * dy) < tolerance) return true;
-        }
-        px = point[0];
-        py = point[1];
+      tolerance = Math.max(tolerance, 1.8f);
+      float px = start.x, py = start.y;
+      double span = Math.hypot(end.x - start.x, end.y - start.y);
+      int samples = Math.max(24, Math.min(384, (int) Math.ceil(2 * Math.sqrt(span / tolerance))));
+      for (int i = 1; i <= samples; i++) {
+        float t = i / (float) samples;
+        float nx = x(t), ny = y(t), dx = nx - px, dy = ny - py;
+        float f =
+            Math.max(
+                0,
+                Math.min(
+                    1, ((x - px) * dx + (y - py) * dy) / Math.max(.00001f, dx * dx + dy * dy)));
+        if (Math.hypot(x - px - f * dx, y - py - f * dy) < tolerance) return true;
+        px = nx;
+        py = ny;
       }
       return false;
     }
@@ -242,7 +270,7 @@ final class DiagramPainter {
 
   DiagramPainter(Ui ui, Diagram diagram) {
     this.ui = ui;
-    flow = diagram.model == Model.FLOWCHART;
+
     p.setStrokeCap(Paint.Cap.ROUND);
     for (Node n : diagram.nodes.values()) {
       Box box = new Box(n);
@@ -252,7 +280,7 @@ final class DiagramPainter {
     Set<List<UUID>> pairs = new HashSet<>();
     for (Edge e : diagram.edges.values()) pairs.add(Arrays.asList(e.from, e.to));
     for (Edge e : diagram.edges.values())
-      wires.add(new Wire(e, flow && pairs.contains(Arrays.asList(e.to, e.from))));
+      wires.add(new Wire(e, pairs.contains(Arrays.asList(e.to, e.from))));
   }
 
   void move(UUID id, float x, float y) {
@@ -261,14 +289,16 @@ final class DiagramPainter {
     for (Wire w : wires) if (w.a == box || w.b == box) w.route();
   }
 
-  UUID hit(float x, float y, float tolerance) {
+  @Override
+  public UUID hit(float x, float y, float tolerance) {
     for (int i = boxes.size() - 1; i >= 0; i--)
       if (boxes.get(i).contains(x, y)) return boxes.get(i).node.id;
     for (Wire w : wires) if (w.hit(x, y, tolerance)) return w.edge.id;
     return null;
   }
 
-  RectF extent() {
+  @Override
+  public RectF extent() {
     RectF bounds = new RectF();
     for (Box b : boxes) bounds.union(b.rect);
     for (Wire w : wires) if (w.label != null) bounds.union(w.caption);
@@ -281,13 +311,11 @@ final class DiagramPainter {
     Box source = byId.get(parent);
     float x = r.centerX(), y = r.centerY();
     if (source != null) {
-      if (flow) y = source.rect.bottom + 88 + r.height() / 2;
-      else x = source.rect.right + 84 + r.width() / 2;
+      x = source.rect.right + 84 + r.width() / 2;
     }
     for (int i = 0; i <= boxes.size() * 2; i++) {
       int step = ((i + 1) / 2) * (i % 2 == 1 ? 1 : -1);
-      created.center(
-          x + (flow ? step * (r.width() + 42) : 0), y + (flow ? 0 : step * (r.height() + 40)));
+      created.center(x, y + step * (r.height() + 40));
       boolean clear = true;
       for (Box b : boxes)
         if (b.rect.intersects(r.left - 20, r.top - 20, r.right + 20, r.bottom + 20)) {
@@ -298,12 +326,11 @@ final class DiagramPainter {
     }
     // A very tall multiline box may span more slots than the number of nodes.
     RectF area = extent();
-    return flow
-        ? node.move(area.right + r.width() / 2 + 48, y)
-        : node.move(x, area.bottom + r.height() / 2 + 48);
+    return node.move(x, area.bottom + r.height() / 2 + 48);
   }
 
-  void draw(Canvas c, UUID selection) {
+  @Override
+  public void draw(Canvas c, UUID selection) {
     for (Wire w : wires) w.draw(c, w.edge.id.equals(selection));
     for (Box b : boxes)
       if (!c.quickReject(b.rect, Canvas.EdgeType.AA)) b.draw(c, b.node.id.equals(selection));

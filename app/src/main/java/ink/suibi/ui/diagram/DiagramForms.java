@@ -4,8 +4,11 @@ import android.app.*;
 import android.graphics.drawable.ColorDrawable;
 import android.view.*;
 import android.widget.*;
+import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram.*;
 import ink.suibi.ui.Ui;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Private, themed forms. No transient text is saved to an Activity or Dialog bundle. */
@@ -55,6 +58,10 @@ final class DiagramForms extends Ui {
   }
 
   private void show(String label, boolean allowEmpty, Runnable submit) {
+    show(label, allowEmpty, () -> true, submit);
+  }
+
+  private void show(String label, boolean allowEmpty, BooleanSupplier valid, Runnable submit) {
     LinearLayout row = row();
     row.addView(link("取消", this::dismiss), lp(0, 52, 1));
     TextView done =
@@ -67,6 +74,7 @@ final class DiagramForms extends Ui {
                 toast("请先填写内容");
                 return;
               }
+              if (!valid.getAsBoolean()) return;
               dismiss();
               submit.run();
             });
@@ -92,6 +100,41 @@ final class DiagramForms extends Ui {
     begin(title);
     add(box, small(prompt), WRAP, 14);
     show(accept, true, done);
+  }
+
+  void datum(Chart.Style style, Chart.Datum initial, Consumer<Chart.Datum> done) {
+    begin(initial == null ? "添加数据" : "编辑数据");
+    EditText label = entry("名称，例如周一", initial == null ? "" : initial.label, false);
+    EditText number = entry("数值", initial == null ? "" : initial.number(), false);
+    number.setInputType(
+        android.text.InputType.TYPE_CLASS_NUMBER
+            | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    input = label;
+    if (style == Chart.Style.PIE) add(box, small("饼图支持零和正数。"), WRAP, 8);
+    Chart.Datum[] next = {null};
+    show(
+        initial == null ? "添加" : "保存",
+        false,
+        () -> {
+          try {
+            next[0] =
+                new Chart.Datum(
+                    initial == null ? UUID.randomUUID() : initial.id,
+                    label.getText().toString(),
+                    number.getText().toString());
+          } catch (IllegalArgumentException invalid) {
+            toast("请填写有效数值");
+            number.requestFocus();
+            return false;
+          }
+          if (style == Chart.Style.PIE && next[0].value.signum() < 0) {
+            toast("饼图不支持负数");
+            return false;
+          }
+          return true;
+        },
+        () -> done.accept(next[0]));
   }
 
   interface NodeResult {
