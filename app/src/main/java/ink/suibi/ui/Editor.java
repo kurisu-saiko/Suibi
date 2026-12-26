@@ -15,7 +15,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 /** Editing is bound to immutable space/note IDs, even during asynchronous saves. */
-public final class Editor extends Ui {
+public final class Editor extends Ui implements EditingPage {
   public interface Actions {
     void save(Record record, boolean trash, Runnable ok, Runnable error);
 

@@ -2,13 +2,13 @@ package ink.suibi.vault;
 
 import static ink.suibi.vault.Crypto.*;
 
+import ink.suibi.domain.Pictures;
 import ink.suibi.domain.Record;
 import ink.suibi.domain.Store;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.util.*;
-import ink.suibi.domain.Pictures;
 
 /**
  * One append-only encrypted journal. A header authenticates the key even for an empty book. Each
@@ -16,50 +16,79 @@ import ink.suibi.domain.Pictures;
  * recreate a file on an unlock or decoding error.
  */
 public final class EncryptedStore implements Store, Pictures {
-  private static final byte BINARY = 3;
+  private static final byte BINARY = RecordCodec.PICTURE;
   private static final int META = 33;
+
   // Only the authenticated location is retained after replay, never the full photo.
   private static final class Location {
-    final UUID scope; final long position; final int length; final byte[] context;
-    Location(UUID scope,long position,int length,byte[] context){
-      this.scope=scope;this.position=position;this.length=length;this.context=context;
+    final UUID scope;
+    final long position;
+    final int length;
+    final byte[] context;
+
+    Location(UUID scope, long position, int length, byte[] context) {
+      this.scope = scope;
+      this.position = position;
+      this.length = length;
+      this.context = context;
     }
   }
-  private final Map<UUID,Location> images=new HashMap<>();
 
-  private void indexPicture(byte[] data,long start,byte[] aad)throws IOException{
-    if(data.length<=META)throw new IOException("Missing image");
-    ByteBuffer input=ByteBuffer.wrap(data);
+  private final Map<UUID, Location> images = new HashMap<>();
+
+  private void indexPicture(byte[] data, long start, byte[] aad) throws IOException {
+    if (data.length <= META) throw new IOException("Missing image");
+    ByteBuffer input = ByteBuffer.wrap(data);
     input.get();
-    UUID scope=new UUID(input.getLong(),input.getLong()),id=new UUID(input.getLong(),input.getLong());
-    if(images.containsKey(id))throw new IOException("Duplicate image ID");
-    images.put(id,new Location(scope,start+4,data.length+OVERHEAD,aad));
+    UUID scope = new UUID(input.getLong(), input.getLong()),
+        id = new UUID(input.getLong(), input.getLong());
+    if (images.containsKey(id)) throw new IOException("Duplicate image ID");
+    images.put(id, new Location(scope, start + 4, data.length + OVERHEAD, aad));
   }
-  @Override public boolean belongs(UUID scope,UUID id){
-    Location p=images.get(id);
-    return p!=null&&scope.equals(p.scope);
+
+  @Override
+  public boolean belongs(UUID scope, UUID id) {
+    Location p = images.get(id);
+    return p != null && scope.equals(p.scope);
   }
-  @Override public byte[] picture(UUID scope, UUID id) throws IOException {
-    if(!belongs(scope,id))throw new IOException("Unavailable image");
-    Location location=images.get(id);
-    try(Storage.Access io=storage.open(false)){
-      byte[] plain=open(key,location.context,read(io,location.position,location.length));
-      try{return Arrays.copyOfRange(plain,META,plain.length);}
-      finally{Arrays.fill(plain,(byte)0);}
-    }catch(GeneralSecurityException e){throw new IOException("Image verification failed",e);}
+
+  @Override
+  public byte[] picture(UUID scope, UUID id) throws IOException {
+    if (!belongs(scope, id)) throw new IOException("Unavailable image");
+    Location location = images.get(id);
+    try (Storage.Access io = storage.open(false)) {
+      byte[] plain = open(key, location.context, read(io, location.position, location.length));
+      try {
+        return Arrays.copyOfRange(plain, META, plain.length);
+      } finally {
+        Arrays.fill(plain, (byte) 0);
+      }
+    } catch (GeneralSecurityException e) {
+      throw new IOException("Image verification failed", e);
+    }
   }
-  @Override public UUID putPicture(UUID scope,byte[] bytes)throws IOException{
-    if(bytes.length==0||bytes.length>RecordCodec.LIMIT-META)throw new IOException("Image too large");
-    UUID id=UUID.randomUUID();
-    byte[] payload=ByteBuffer.allocate(META+bytes.length).put(BINARY)
-      .putLong(scope.getMostSignificantBits()).putLong(scope.getLeastSignificantBits())
-      .putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).put(bytes).array();
-    long start=end;
-    byte[] aad=context(payload.length+OVERHEAD);
+
+  @Override
+  public UUID putPicture(UUID scope, byte[] bytes) throws IOException {
+    if (bytes.length == 0 || bytes.length > RecordCodec.LIMIT - META)
+      throw new IOException("Image too large");
+    UUID id = UUID.randomUUID();
+    byte[] payload =
+        ByteBuffer.allocate(META + bytes.length)
+            .put(BINARY)
+            .putLong(scope.getMostSignificantBits())
+            .putLong(scope.getLeastSignificantBits())
+            .putLong(id.getMostSignificantBits())
+            .putLong(id.getLeastSignificantBits())
+            .put(bytes)
+            .array();
+    long start = end;
+    byte[] aad = context(payload.length + OVERHEAD);
     appendBytes(payload);
-    images.put(id,new Location(scope,start+4,payload.length+OVERHEAD,aad));
+    images.put(id, new Location(scope, start + 4, payload.length + OVERHEAD, aad));
     return id;
   }
+
   private static final byte[] FORMAT = {'S', 'U', 'I', 'B', 'I', 1, 0, 0};
   private static final int PREFIX = 8 + 12 + 16;
   private static final int HEADER = PREFIX + OVERHEAD;
@@ -199,8 +228,12 @@ public final class EncryptedStore implements Store, Pictures {
           break;
         }
         try {
-          if(plain.length>0&&plain[0]==BINARY)indexPicture(plain,end,context(n));
+          if (plain.length > 0 && plain[0] == BINARY) indexPicture(plain, end, context(n));
           else receiver.receive(RecordCodec.decode(plain));
+        } catch (IOException unsupported) {
+          // An authenticated future schema must never be skipped and then overwritten.
+          readOnly = true;
+          break;
         } finally {
           Arrays.fill(plain, (byte) 0);
         }
@@ -214,6 +247,7 @@ public final class EncryptedStore implements Store, Pictures {
   public void append(Record change) throws IOException {
     appendBytes(RecordCodec.encode(change));
   }
+
   private void appendBytes(byte[] data) throws IOException {
     if (!loaded || key == null || readOnly) throw new Conflict();
     byte[] blob;

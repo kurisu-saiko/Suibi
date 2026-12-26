@@ -41,9 +41,11 @@ public class AppTest {
       return storage;
     }
 
-    void photo(Uri uri){
-      onActivityResult(ink.suibi.ui.Photos.REQUEST,uri==null?Activity.RESULT_CANCELED:Activity.RESULT_OK,
-        uri==null?null:new Intent().setData(uri));
+    void photo(Uri uri) {
+      onActivityResult(
+          ink.suibi.ui.Photos.REQUEST,
+          uri == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK,
+          uri == null ? null : new Intent().setData(uri));
     }
 
     void selected(boolean create) {
@@ -388,37 +390,40 @@ public class AppTest {
 
   private void unlockExisting() throws Exception {
     waitFor("解锁随笔库");
-    type("输入主密钥",TEST);
+    type("输入主密钥", TEST);
     click("解锁");
     waitFor("我的分区");
   }
 
   private void image(String action) throws Exception {
     click(action);
-    Intent intent=shadowOf(a).getNextStartedActivity();
-    assertEquals(Intent.ACTION_OPEN_DOCUMENT,intent.getAction());
-    assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY,false));
-    assertEquals("image/*",intent.getType());
-    Uri local=Uri.parse("content://com.android.providers.media.documents/document/image%3A125");
-    java.awt.image.BufferedImage pixels=new java.awt.image.BufferedImage(64,32,java.awt.image.BufferedImage.TYPE_INT_RGB);
-    for(int i=0;i<64;i++)pixels.setRGB(i,i%32,0xffbce3ff);
-    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-    javax.imageio.ImageIO.write(pixels,"jpg",out);
-    byte[] jpg=out.toByteArray();
-    shadowOf(a.getContentResolver()).registerInputStreamSupplier(local,()->new java.io.ByteArrayInputStream(jpg));
+    Intent intent = shadowOf(a).getNextStartedActivity();
+    assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.getAction());
+    assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false));
+    assertEquals("image/*", intent.getType());
+    Uri local = Uri.parse("content://com.android.providers.media.documents/document/image%3A125");
+    java.awt.image.BufferedImage pixels =
+        new java.awt.image.BufferedImage(64, 32, java.awt.image.BufferedImage.TYPE_INT_RGB);
+    for (int i = 0; i < 64; i++) pixels.setRGB(i, i % 32, 0xffbce3ff);
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    javax.imageio.ImageIO.write(pixels, "jpg", out);
+    byte[] jpg = out.toByteArray();
+    shadowOf(a.getContentResolver())
+        .registerInputStreamSupplier(local, () -> new java.io.ByteArrayInputStream(jpg));
     a.photo(local);
     idle();
   }
 
-  @Test public void themesWallpaperAndCover() throws Exception {
+  @Test
+  public void themesWallpaperAndCover() throws Exception {
     createEmptySection();
     assertNull(get("立即锁定"));
     click("编辑分区");
-    long original=Files.size(file);
+    long original = Files.size(file);
     image("选择插画");
     waitFor("更换插画");
     click("返回");
-    assertEquals(original,Files.size(file));
+    assertEquals(original, Files.size(file));
     click("编辑分区");
     image("选择插画");
     waitFor("更换插画");
@@ -434,9 +439,9 @@ public class AppTest {
     assertTrue(get("壁纸浓度") instanceof SeekBar);
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
     tapVisible("壁纸浓度");
-    int strength=((SeekBar)get("壁纸浓度")).getProgress()+5;
-    assertNotEquals(25,strength);
-    waitFor("壁纸浓度  "+strength+"%");
+    int strength = ((SeekBar) get("壁纸浓度")).getProgress() + 5;
+    assertNotEquals(25, strength);
+    waitFor("壁纸浓度  " + strength + "%");
     tapVisible("深海蓝");
     assertTrue(get("深海蓝").isSelected());
     waitFor("更换壁纸");
@@ -446,7 +451,7 @@ public class AppTest {
     unlockExisting();
     click("主题与壁纸");
     assertTrue(get("深海蓝").isSelected());
-    waitFor("壁纸浓度  "+strength+"%");
+    waitFor("壁纸浓度  " + strength + "%");
     click("移除壁纸");
     waitFor("选择壁纸");
     assertTrue(get("深海蓝").isSelected());
@@ -457,48 +462,49 @@ public class AppTest {
     waitFor("选择插画");
     click("保存修改");
     waitFor("这里还没有随笔");
-    assertFalse(a.getSharedPreferences("local",0).getAll().toString().contains("image%3A125"));
+    assertFalse(a.getSharedPreferences("local", 0).getAll().toString().contains("image%3A125"));
   }
 
-  private EditText body(){
-    return (EditText)get("写下此刻的想法…");
+  private EditText body() {
+    return (EditText) get("写下此刻的想法…");
   }
 
-  private int images(){
-    android.text.Editable text=body().getText();
-    return text.getSpans(0,text.length(),android.text.style.ReplacementSpan.class).length;
+  private int images() {
+    android.text.Editable text = body().getText();
+    return text.getSpans(0, text.length(), android.text.style.ReplacementSpan.class).length;
   }
 
-  private void waitImages(int n)throws Exception{
-    for(int i=0;i<190;i++){
+  private void waitImages(int n) throws Exception {
+    for (int i = 0; i < 190; i++) {
       idle();
-      if(images()==n)return;
+      if (images() == n) return;
       Thread.sleep(24);
     }
-    fail("Expected "+n+" image(s), text is "+body().getText());
+    fail("Expected " + n + " image(s), text is " + body().getText());
   }
 
-  @Test public void inlinePicturesSurviveEditingLockAndTrash() throws Exception {
+  @Test
+  public void inlinePicturesSurviveEditingLockAndTrash() throws Exception {
     createEmptySection();
     click("写随笔");
-    type("标题（可选）","画册");
-    type("写下此刻的想法…","山海");
+    type("标题（可选）", "画册");
+    type("写下此刻的想法…", "山海");
     body().setSelection(1);
     image("插入图片");
     waitImages(1);
-    assertEquals("山\n\ufffc\n海",body().getText().toString());
+    assertEquals("山\n\ufffc\n海", body().getText().toString());
     body().setSelection(body().length());
     image("插入图片");
     waitImages(2);
-    body().getText().insert(0,"🌕");
-    String full=body().getText().toString();
+    body().getText().insert(0, "🌕");
+    String full = body().getText().toString();
     a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
     idle();
     unlockExisting();
     click("周末记事，1 篇随笔");
     click("画册");
-    assertEquals(full,body().getText().toString());
-    assertEquals(2,images());
+    assertEquals(full, body().getText().toString());
+    assertEquals(2, images());
     click("移到回收站");
     org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick();
     waitFor("这里还没有随笔");
@@ -507,29 +513,42 @@ public class AppTest {
     waitFor("回收站是空的");
     click("返回");
     click("画册");
-    assertEquals(2,images());
-    int first=body().getText().toString().indexOf('\ufffc');
-    body().getText().delete(first,first+1);
+    assertEquals(2, images());
+    int first = body().getText().toString().indexOf('\ufffc');
+    body().getText().delete(first, first + 1);
     click("完成");
     waitFor("1 篇随笔   ·   最近修改在前");
     click("画册");
-    assertEquals(1,images());
+    assertEquals(1, images());
     assertNull(get("立即锁定"));
   }
 
-  @Test public void drawerSwitchAndCancelPicker() throws Exception {
+  @Test
+  public void drawerSwitchAndCancelPicker() throws Exception {
     createEmptySection();
     click("返回");
     click("新建分区");
-    type("例如，生活随记","第二分区");
+    type("例如，生活随记", "第二分区");
     click("创建分区");
     waitFor("这里还没有随笔");
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
-    long now=SystemClock.uptimeMillis();
-    for(int i=0;i<=6;i++){
-      MotionEvent e=MotionEvent.obtain(now,now+20*i,i==0?MotionEvent.ACTION_DOWN:
-        i==6?MotionEvent.ACTION_UP:MotionEvent.ACTION_MOVE,tree().getWidth()*(.12f+i*.10f),tree().getHeight()*.47f,0);
-      try{a.dispatchTouchEvent(e);}finally{e.recycle();}
+    long now = SystemClock.uptimeMillis();
+    for (int i = 0; i <= 6; i++) {
+      MotionEvent e =
+          MotionEvent.obtain(
+              now,
+              now + 20 * i,
+              i == 0
+                  ? MotionEvent.ACTION_DOWN
+                  : i == 6 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE,
+              tree().getWidth() * (.12f + i * .10f),
+              tree().getHeight() * .47f,
+              0);
+      try {
+        a.dispatchTouchEvent(e);
+      } finally {
+        e.recycle();
+      }
     }
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(280));
     tapVisible("切换到周末记事");
@@ -540,13 +559,13 @@ public class AppTest {
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(280));
     assertNull(get("所有分区"));
     tapVisible("写随笔");
-    type("写下此刻的想法…","仍在原页");
+    type("写下此刻的想法…", "仍在原页");
     click("插入图片");
     controller.pause().stop();
     a.photo(null);
     controller.restart().start().resume().visible();
     waitFor("仍在原页");
-    assertEquals(0,images());
+    assertEquals(0, images());
     click("插入图片");
     a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
     idle();
@@ -555,7 +574,8 @@ public class AppTest {
     assertNull(get("仍在原页"));
   }
 
-  @Test public void imageOnlyAndSecurePreview() throws Exception {
+  @Test
+  public void imageOnlyAndSecurePreview() throws Exception {
     createEmptySection();
     click("写随笔");
     image("插入图片");
@@ -563,35 +583,336 @@ public class AppTest {
     waitFor("已保存");
     click("完成");
     waitFor("图片随笔");
-    try(ink.suibi.vault.EncryptedStore store=ink.suibi.vault.EncryptedStore.unlock(a.storage,TEST.toCharArray());
-        ink.suibi.domain.Book book=new ink.suibi.domain.Book(store)){
-      java.util.UUID section=book.sections().get(0).id;
-      ink.suibi.domain.Record note=book.list(section,false).get(0);
-      byte[] bytes=store.picture(section,note.figures.get(0).image);
-      android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+    try (ink.suibi.vault.EncryptedStore store =
+            ink.suibi.vault.EncryptedStore.unlock(a.storage, TEST.toCharArray());
+        ink.suibi.domain.Book book = new ink.suibi.domain.Book(store)) {
+      java.util.UUID section = book.sections().get(0).id;
+      ink.suibi.domain.Record note = book.list(section, false).get(0);
+      byte[] bytes = store.picture(section, note.figures.get(0).image);
+      android.graphics.Bitmap image =
+          android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
       assertNotNull(image);
-      assertEquals(64,image.getWidth());
-      assertEquals(32,image.getHeight());
+      assertEquals(64, image.getWidth());
+      assertEquals(32, image.getHeight());
     }
     tapVisible("图片随笔");
     waitImages(1);
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
-    android.text.Layout layout=body().getLayout();
-    int line=layout.getLineForOffset(body().getText().toString().indexOf('\ufffc'));
-    float y=body().getTotalPaddingTop()+(layout.getLineTop(line)+layout.getLineBottom(line))*.5f-body().getScrollY();
-    long now=SystemClock.uptimeMillis();
-    for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
-      MotionEvent event=MotionEvent.obtain(now,now+30*action,action,body().getWidth()/2f,y,0);
-      try{body().dispatchTouchEvent(event);}finally{event.recycle();}
+    android.text.Layout layout = body().getLayout();
+    int line = layout.getLineForOffset(body().getText().toString().indexOf('\ufffc'));
+    float y =
+        body().getTotalPaddingTop()
+            + (layout.getLineTop(line) + layout.getLineBottom(line)) * .5f
+            - body().getScrollY();
+    long now = SystemClock.uptimeMillis();
+    for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+      MotionEvent event =
+          MotionEvent.obtain(now, now + 30 * action, action, body().getWidth() / 2f, y, 0);
+      try {
+        body().dispatchTouchEvent(event);
+      } finally {
+        event.recycle();
+      }
     }
     idle();
-    android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+    android.app.AlertDialog dialog =
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
     assertNotNull(dialog);
     assertTrue(dialog.isShowing());
-    assertTrue((dialog.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
+    assertTrue(
+        (dialog.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
     a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
     idle();
     waitFor("解锁随笔库");
     assertFalse(dialog.isShowing());
+  }
+
+  private void createGraph(String name, String type) throws Exception {
+    tapVisible("新建图");
+    type("图名，例如时间图、线索图", name);
+    tapVisible(type);
+    assertTrue(get(type).isSelected());
+    tapVisible("创建并打开");
+    waitFor("图谱画布");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(140));
+    // Exercise actual layout and drawing even in Robolectric's legacy graphics mode.
+    View canvas = get("图谱画布");
+    assertTrue(canvas.getWidth() > 0 && canvas.getHeight() > 0);
+    canvas.draw(new android.graphics.Canvas());
+  }
+
+  private View modal(String label) {
+    android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    assertTrue(d != null && d.isShowing());
+    assertTrue((d.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
+    View v = find(d.getWindow().getDecorView(), label);
+    assertNotNull(label, v);
+    return v;
+  }
+
+  private void formButton(String label) {
+    assertTrue(modal(label).performClick());
+    idle();
+  }
+
+  private void graphGesture(float startX, float startY, float endX, float endY) {
+    View canvas = get("图谱画布");
+    long now = SystemClock.uptimeMillis();
+    for (int i = 0; i < 3; i++) {
+      int action =
+          i == 0
+              ? MotionEvent.ACTION_DOWN
+              : i == 1 ? MotionEvent.ACTION_MOVE : MotionEvent.ACTION_UP;
+      MotionEvent e =
+          MotionEvent.obtain(
+              now,
+              now + 20 * i,
+              action,
+              (i == 0 ? startX : endX) * canvas.getWidth(),
+              (i == 0 ? startY : endY) * canvas.getHeight(),
+              0);
+      try {
+        assertTrue(canvas.dispatchTouchEvent(e));
+      } finally {
+        e.recycle();
+      }
+    }
+    idle();
+  }
+
+  private void pinch() {
+    View view = get("图谱画布");
+    long now = SystemClock.uptimeMillis();
+    int[] actions = {
+      MotionEvent.ACTION_DOWN,
+      MotionEvent.ACTION_POINTER_DOWN | 256,
+      MotionEvent.ACTION_MOVE,
+      MotionEvent.ACTION_POINTER_UP | 256,
+      MotionEvent.ACTION_UP
+    };
+    for (int i = 0; i < actions.length; i++) {
+      int count = i == 0 || i == 4 ? 1 : 2;
+      MotionEvent.PointerProperties[] prop = new MotionEvent.PointerProperties[count];
+      MotionEvent.PointerCoords[] coord = new MotionEvent.PointerCoords[count];
+      for (int j = 0; j < count; j++) {
+        prop[j] = new MotionEvent.PointerProperties();
+        prop[j].id = j;
+        prop[j].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        coord[j] = new MotionEvent.PointerCoords();
+        coord[j].x = view.getWidth() * .5f + (j == 0 ? -1 : 1) * (i < 2 ? 120 : 240);
+        coord[j].y = view.getHeight() * .5f;
+        coord[j].pressure = 1;
+      }
+      MotionEvent event =
+          MotionEvent.obtain(
+              now,
+              now + i * 30,
+              actions[i],
+              count,
+              prop,
+              coord,
+              0,
+              0,
+              1,
+              1,
+              0,
+              0,
+              InputDevice.SOURCE_TOUCHSCREEN,
+              0);
+      try {
+        assertTrue(view.dispatchTouchEvent(event));
+      } finally {
+        event.recycle();
+      }
+    }
+    idle();
+  }
+
+  @Test
+  public void graphLibraryIsolationAndRecovery() throws Exception {
+    createEmptySection();
+    tapVisible("分区图谱");
+    waitFor("新建第一张图");
+    createGraph("线索图", "思维导图");
+    tapVisible("重命名图谱");
+    ((EditText) modal("图名")).setText("感情脉络");
+    formButton("保存");
+    waitFor("感情脉络");
+    click("返回");
+    waitFor("共 1 张图");
+    createGraph("时间图", "流程图");
+    click("返回");
+    waitFor("共 2 张图");
+    tapVisible("打开流程图，时间图");
+    click("删除图谱");
+    formButton("移入");
+    waitFor("共 1 张图");
+    assertNull(get("时间图"));
+    click("图谱回收站");
+    click("恢复");
+    waitFor("没有已删除的图");
+    click("返回");
+    waitFor("共 2 张图");
+    click("返回");
+    waitFor("0 篇随笔   ·   最近修改在前");
+    waitFor("2 张");
+    click("返回");
+    click("新建分区");
+    type("例如，生活随记", "分区二");
+    click("创建分区");
+    click("分区图谱");
+    waitFor("共 0 张图");
+    assertNull(get("时间图"));
+    assertNull(get("感情脉络"));
+    createGraph("时间图", "思维导图");
+    click("返回");
+    waitFor("共 1 张图");
+    waitFor("打开思维导图，时间图");
+    assertNull(get("打开流程图，时间图"));
+  }
+
+  @Test
+  public void graphEditingLockUndoAndDrag() throws Exception {
+    createEmptySection();
+    tapVisible("分区图谱");
+    createGraph("时间图", "流程图");
+    graphGesture(.5f, .5f, .5f, .5f);
+    tapVisible("下一步");
+    ((EditText) modal("节点文字")).setText("是否出发");
+    formButton("判断");
+    formButton("青色");
+    formButton("添加");
+    click("撤销");
+    click("重做");
+    click("查看全图");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900));
+    waitFor("已保存");
+    try (ink.suibi.domain.Book book =
+        new ink.suibi.domain.Book(
+            ink.suibi.vault.EncryptedStore.unlock(a.storage, TEST.toCharArray()))) {
+      ink.suibi.domain.Diagram diagram =
+          book.diagrams(book.sections().get(0).id, false).get(0).diagram;
+      assertEquals(2, diagram.nodes.size());
+      assertEquals(1, diagram.edges.size());
+      ink.suibi.domain.Diagram.Node second =
+          diagram.nodes.get(diagram.edges.values().iterator().next().to);
+      assertEquals("是否出发", second.text);
+      assertEquals(ink.suibi.domain.Diagram.Tone.JADE, second.tone);
+      assertEquals(ink.suibi.domain.Diagram.Shape.DECISION, second.shape);
+    }
+    tapVisible("添加节点");
+    ((EditText) modal("节点文字")).setText("终点");
+    formButton("起止");
+    formButton("添加");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    assertNull(get("图谱画布"));
+    unlockExisting();
+    click("周末记事，0 篇随笔");
+    click("分区图谱");
+    waitFor("流程图  ·  3 个节点");
+    tapVisible("打开流程图，时间图");
+    click("浏览模式");
+    waitFor("回到编辑");
+    click("回到编辑");
+    click("返回");
+    createGraph("移动节点", "思维导图");
+    graphGesture(.5f, .5f, .72f, .32f);
+    waitFor("加分支");
+    tapVisible("编辑");
+    ((EditText) modal("节点文字")).setText("移动后");
+    formButton("保存");
+    click("返回");
+    waitFor("共 2 张图");
+    try (ink.suibi.domain.Book book =
+        new ink.suibi.domain.Book(
+            ink.suibi.vault.EncryptedStore.unlock(a.storage, TEST.toCharArray()))) {
+      ink.suibi.domain.Diagram.Node node =
+          book.diagrams(book.sections().get(0).id, false)
+              .get(0)
+              .diagram
+              .nodes
+              .values()
+              .iterator()
+              .next();
+      assertTrue(node.x > 1 && node.y < 0);
+      assertEquals("移动后", node.text);
+    }
+  }
+
+  @Test
+  public void graphPinchAndPanDoNotWrite() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    createGraph("空间", "思维导图");
+    long size = Files.size(file);
+    pinch();
+    waitFor("200%");
+    for (int i = 0; i < 9; i++) click("放大");
+    waitFor("3200%");
+    for (int i = 0; i < 19; i++) click("缩小");
+    waitFor("5%");
+    click("恢复原始比例");
+    waitFor("100%");
+    click("浏览模式");
+    graphGesture(.5f, .5f, .2f, .3f);
+    graphGesture(.2f, .3f, .64f, .69f);
+    click("回到编辑");
+    graphGesture(.64f, .69f, .64f, .69f);
+    waitFor("加分支");
+    click("查看全图");
+    graphGesture(.5f, .5f, .5f, .5f);
+    assertNotNull(modal("编辑节点"));
+    formButton("取消");
+    controller.pause().stop().restart().start().resume().visible();
+    waitFor("图谱画布");
+    click("返回");
+    waitFor("共 1 张图");
+    assertEquals(size, Files.size(file));
+  }
+
+  @Test
+  public void graphCrossLinkAndInterruptedDraft() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    createGraph("线索", "流程图");
+    graphGesture(.5f, .5f, .16f, .5f);
+    graphGesture(.8f, .7f, .8f, .7f);
+    click("添加节点");
+    ((EditText) modal("节点文字")).setText("另一条线");
+    formButton("添加");
+    click("连线");
+    graphGesture(.16f, .5f, .16f, .5f);
+    click("编辑连线");
+    ((EditText) modal("可选，例如 是、否")).setText("因果");
+    formButton("保存");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(850));
+    waitFor("已保存");
+    a.storage.deny = true;
+    click("重命名图谱");
+    ((EditText) modal("图名")).setText("重命名后");
+    formButton("保存");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(850));
+    waitFor("未保存，点此重试");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("有改动未写入，请重新解锁并检查。");
+    a.storage.deny = false;
+    type("输入主密钥", TEST);
+    click("解锁");
+    waitFor("重命名后");
+    click("未保存，点此重试");
+    waitFor("已保存");
+    click("返回");
+    waitFor("打开流程图，重命名后");
+    try (ink.suibi.domain.Book book =
+        new ink.suibi.domain.Book(
+            ink.suibi.vault.EncryptedStore.unlock(a.storage, TEST.toCharArray()))) {
+      ink.suibi.domain.Diagram diagram =
+          book.diagrams(book.sections().get(0).id, false).get(0).diagram;
+      assertEquals(2, diagram.nodes.size());
+      assertEquals("因果", diagram.edges.values().iterator().next().text);
+    }
   }
 }
