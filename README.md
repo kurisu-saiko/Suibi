@@ -1,12 +1,14 @@
 # 随笔 · Suibi
 
+**公开测试中**　目前发布的 v1.0.1 和 v1.0.0 均为测试版，建议先用非重要文字试用。
+
 一款完全离线的 Android 纯文字随笔应用。用一把主密钥打开本机随笔库，把日记、灵感和其他文字保存在各自的分区里。
 
-**[GitHub Releases · 下载签名 APK](https://github.com/kurisu-saiko/Suibi/releases/latest)**　·　[使用说明](docs/使用说明.md)　·　[测试记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
+**[下载 v1.0.1 测试版 APK](https://github.com/kurisu-saiko/Suibi/releases/download/v1.0.1/Suibi-1.0.1.apk)**　·　[测试版说明](https://github.com/kurisu-saiko/Suibi/releases/tag/v1.0.1)　·　[使用说明](docs/使用说明.md)　·　[测试记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
 
 ## 快速开始
 
-1. 在 [版本列表](https://github.com/kurisu-saiko/Suibi/releases) 的 Assets 中选择 APK。需要 Android 8.0 或更高版本。使用同一签名的更新包时请直接覆盖安装。
+1. 在 Android 8.0 或更高版本的手机上打开 `Suibi-1.0.1.apk`。已安装 v1.0.0 的用户可以直接覆盖安装，无需卸载或清除数据。
 2. 首次使用时创建随笔库。建议选择手机内部存储的独立文件夹，例如 `Documents/Suibi`。
 3. 设置并确认主密钥。创建分区，点「写随笔」。标题可留空，编辑器会自动保存。
 
