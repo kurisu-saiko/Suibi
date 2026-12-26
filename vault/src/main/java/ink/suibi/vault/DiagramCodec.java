@@ -16,6 +16,12 @@ final class DiagramCodec {
   private DiagramCodec() {}
 
   static void write(DataOutputStream out, Diagram graph) throws IOException {
+    if (graph.chart != null && graph.chart.table != null) {
+      out.writeShort(TableCodec.VERSION);
+      out.writeByte(Model.CHART.code);
+      TableCodec.write(out, graph.chart);
+      return;
+    }
     out.writeShort(Diagram.SCHEMA);
     out.writeByte(graph.model.code);
     if (graph.model == Model.CHART) {
@@ -50,7 +56,7 @@ final class DiagramCodec {
   private static Diagram chart(DataInputStream in) throws IOException {
     int style = in.readUnsignedByte();
     for (Chart.Style type : Chart.Style.values())
-      if (type.code == style) {
+      if (type.code == style && type != Chart.Style.TABLE) {
         int n = count(in, 24);
         List<Chart.Datum> data = new ArrayList<>();
         for (int i = 0; i < n; i++) data.add(new Chart.Datum(id(in), text(in), text(in)));
@@ -70,7 +76,7 @@ final class DiagramCodec {
   }
 
   // Bound a collection by the authenticated bytes remaining, not by an arbitrary item limit.
-  private static int count(DataInputStream in, int minimum) throws IOException {
+  static int count(DataInputStream in, int minimum) throws IOException {
     int value = in.readInt();
     if (value < 0 || value > in.available() / minimum)
       throw new IOException("Invalid collection length");
@@ -79,6 +85,10 @@ final class DiagramCodec {
 
   static Diagram read(DataInputStream in) throws IOException {
     int version = in.readUnsignedShort();
+    if (version == TableCodec.VERSION) {
+      if (in.readUnsignedByte() != Model.CHART.code) throw new IOException("Expected table chart");
+      return TableCodec.read(in);
+    }
     if (version != 1 && version != Diagram.SCHEMA)
       throw new IOException("Unsupported diagram schema");
     int kind = in.readUnsignedByte();

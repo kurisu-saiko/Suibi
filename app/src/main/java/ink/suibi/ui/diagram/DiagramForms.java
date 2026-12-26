@@ -89,6 +89,19 @@ final class DiagramForms extends Ui {
     if (input != null) keyboard(input);
   }
 
+  void cell(String title, String current, Consumer<String> done) {
+    begin(title);
+    EditText field = entry("单元格内容", current, true);
+    show("保存", true, () -> done.accept(field.getText().toString()));
+  }
+
+  void read(String title, String value) {
+    begin(title);
+    TextView full = text(value.isEmpty() ? "空单元格" : value, 16, INK, false);
+    add(box, full, WRAP, 16);
+    show("完成", true, () -> {});
+  }
+
   void label(
       String heading, String hint, String initial, boolean allowEmpty, Consumer<String> done) {
     begin(heading);

@@ -7,6 +7,7 @@ import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram;
 import ink.suibi.domain.Diagram.*;
 import ink.suibi.domain.Record;
+import ink.suibi.domain.Table;
 import ink.suibi.domain.Viewport;
 import ink.suibi.vault.EncryptedStore;
 import java.io.IOException;
@@ -22,6 +23,7 @@ public final class DiagramTest {
 
   public static void main(String[] args) throws Exception {
     viewport();
+    tables();
     Diagram root = Diagram.start(Model.MIND_MAP, "主线");
     UUID start = root.nodes.keySet().iterator().next();
     Node branch =
@@ -193,6 +195,81 @@ public final class DiagramTest {
         Chart saved = book.get(a, note).diagram.chart;
         check(saved.style == Chart.Style.PIE && saved.data.get(0).id.equals(one.id));
         check(saved.data.get(0).value.equals(one.value) && saved.data.get(1).number().equals("5"));
+      }
+    } finally {
+      Files.deleteIfExists(path);
+    }
+  }
+
+  private static void tables() throws Exception {
+    Table blank = new Chart(Chart.Style.TABLE, Collections.emptyList()).table;
+    check(blank.rows.size() == 3 && blank.columns.size() == 3);
+    Table t =
+        blank
+            .set(1, 0, "001")
+            .set(1, 1, "3.50")
+            .set(1, 2, "雨 🌙\n  文本  ")
+            .rename(2, "天气")
+            .addColumn("地点")
+            .set(1, 3, "  东湖  ")
+            .addRow()
+            .set(2, 0, "周二")
+            .set(2, 1, "-1");
+    check(blank.get(1, 0).isEmpty() && t.rows.size() == 4 && t.columns.size() == 4);
+    check(t.columns.get(2).id.equals(blank.columns.get(2).id));
+    check(t.get(1, 0).equals("001") && t.get(1, 3).equals("  东湖  "));
+    check(t.moveRow(1, 0).get(0, 2).equals("雨 🌙\n  文本  "));
+    check(t.removeColumn(2).get(1, 2).equals("  东湖  "));
+    check(t.removeRow(1).get(1, 0).equals("周二"));
+    check(t.set(1, 2, "").rows.get(1).cells.size() == 3);
+    fails(
+        IllegalArgumentException.class,
+        () -> new Table(Arrays.asList(blank.columns.get(0), blank.columns.get(0)), blank.rows));
+    fails(IllegalArgumentException.class, () -> new Table(blank.columns, t.rows));
+    fails(
+        IllegalArgumentException.class,
+        () -> blank.removeColumn(0).removeColumn(0).removeColumn(0));
+    fails(IllegalArgumentException.class, () -> Chart.backed(Chart.Style.BAR, t.set(1, 1, "文本")));
+    fails(IllegalArgumentException.class, () -> Chart.backed(Chart.Style.PIE, t));
+    fails(UnsupportedOperationException.class, () -> t.rows.get(1).cells.clear());
+    Chart chart = Chart.backed(Chart.Style.TABLE, t).with(Chart.Style.LINE);
+    check(chart.data.size() == 2 && chart.data.get(0).id.equals(t.rows.get(1).id));
+    Chart.Datum orig = chart.data.get(0);
+    Chart formatted = Chart.backed(Chart.Style.LINE, t.set(1, 1, "003.50"));
+    check(formatted.put(new Chart.Datum(orig.id, "周一", "3.50")).table.get(1, 1).equals("003.50"));
+    Chart changed = chart.put(new Chart.Datum(orig.id, "周一", "20.0")).move(orig.id, 1);
+    check(changed.data.get(1).label.equals("周一") && changed.table.get(2, 2).equals("雨 🌙\n  文本  "));
+    check(changed.remove(orig.id).table.rows.size() == 3);
+    check(changed.with(Chart.Style.TABLE).table.get(2, 1).equals("20.0"));
+    Path path = Files.createTempFile("table-test", ".enc");
+    FileStorage file = new FileStorage(path);
+    try {
+      EncryptedStore store = EncryptedStore.create(file, TEST.toCharArray());
+      try (Book book = new Book(store)) {
+        book.section(a, "表格分区");
+        book.section(b, "隔离");
+        book.put(graph(a, note, "当地天气", Diagram.chart(chart)));
+        check(book.diagrams(b, false).isEmpty() && book.list(a, false).isEmpty());
+        fails(SecurityException.class, () -> book.get(b, note));
+        Record draft = store.recoverDraft(store.protectDraft(book.get(a, note)));
+        check(draft.diagram.chart.table.get(1, 3).equals("  东湖  "));
+        book.trash(a, note, true);
+      }
+      check(!new String(Files.readAllBytes(path), StandardCharsets.UTF_8).contains("东湖"));
+      try (Book book = reopen(file)) {
+        book.trash(a, note, false);
+        Chart restored = book.get(a, note).diagram.chart;
+        check(restored.style == Chart.Style.LINE && restored.data.size() == 2);
+        check(restored.table.rows.get(1).id.equals(t.rows.get(1).id));
+        check(
+            restored.table.columns.get(2).name.equals("天气")
+                && restored.table.get(1, 2).equals(t.get(1, 2)));
+        file.fail = true;
+        fails(IOException.class, () -> book.put(graph(a, note, "未写入", Diagram.chart(changed))));
+      }
+      file.fail = false;
+      try (Book book = reopen(file)) {
+        check(book.readOnly() && book.get(a, note).diagram.chart.table.get(1, 1).equals("3.50"));
       }
     } finally {
       Files.deleteIfExists(path);

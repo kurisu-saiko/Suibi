@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
+import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram;
 import ink.suibi.domain.Diagram.*;
 import ink.suibi.domain.Record;
@@ -24,7 +25,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
   private final LinearLayout root, menu;
   private final DiagramCanvas canvas;
   private final ChartControls chartControls;
-  private final TextView title, status, percent, mode;
+  private final TextView title, status, percent, mode, tableHint;
   private final View undo, redo;
   private final Deque<Record> past = new ArrayDeque<>(), future = new ArrayDeque<>();
   private final Handler main = new Handler(Looper.getMainLooper());
@@ -59,7 +60,7 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
           "删除图谱",
           () ->
               forms.confirm(
-                  "移到图谱回收站？", "图中的节点和连线会一起保留，之后可在本分区恢复。", "移入", () -> persist(true, true)));
+                  "移到图谱回收站？", "图谱中的全部内容会一起保留，之后可在本分区恢复。", "移入", () -> persist(true, true)));
     }
     add(root, top);
     LinearLayout info = row();
@@ -81,8 +82,19 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     chartControls =
         initial.diagram.chart == null
             ? null
-            : new ChartControls(a, forms, (chart, id) -> change(Diagram.chart(chart), id));
-    if (chartControls != null) add(root, chartControls.styles);
+            : new ChartControls(
+                a,
+                forms,
+                (chart, id) -> change(Diagram.chart(chart), id),
+                () -> {
+                  selected = null;
+                  render();
+                });
+    if (chartControls != null) {
+      add(root, chartControls.styles);
+      tableHint = center(small("点格子编辑  ·  点列名或行号管理行列"));
+      add(root, tableHint, 32, 0);
+    } else tableHint = null;
     rule(root);
     canvas = new DiagramCanvas(this, initial.diagram, this);
     root.addView(canvas, lp(ALL, 0, 1));
@@ -139,7 +151,9 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     Diagram g = current.diagram;
     Node node = g.nodes.get(selected);
     Edge edge = g.edges.get(selected);
-    if (node == null && edge == null && (g.chart == null || g.chart.indexOf(selected) < 0))
+    if (node == null
+        && edge == null
+        && (g.chart == null || g.chart.style != Chart.Style.TABLE && g.chart.indexOf(selected) < 0))
       selected = null;
     canvas.display(g, selected, !browsing && connecting == null);
     title.setText(current.title);
@@ -151,11 +165,16 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
     redo.setAlpha(redo.isEnabled() ? 1 : .33f);
     menu.removeAllViews();
     if (chartControls != null) {
+      tableHint.setVisibility(
+          g.chart.style == Chart.Style.TABLE && !browsing ? View.VISIBLE : View.GONE);
       chartControls.bind(g.chart, selected, menu, browsing);
       if (!browsing) return;
     }
     if (browsing) {
-      hint("拖动画面  ·  双指缩放  ·  点比例回到 100%");
+      hint(
+          g.chart != null && g.chart.style == Chart.Style.TABLE
+              ? "点格子查看全文  ·  拖动平移  ·  双指缩放"
+              : "拖动画面  ·  双指缩放  ·  点比例回到 100%");
     } else if (connecting != null) {
       hint("点目标节点，箭头指向它");
       option(
@@ -249,7 +268,16 @@ public final class DiagramEditor extends Ui implements EditingPage, DiagramCanva
 
   @Override
   public void tap(UUID hit) {
-    if (browsing || leaving) return;
+    if (leaving) return;
+    if (current.diagram.chart != null && current.diagram.chart.style == Chart.Style.TABLE) {
+      if (!browsing) {
+        selected = hit;
+        render();
+      }
+      chartControls.table.cell(current.diagram.chart.table, hit, browsing);
+      return;
+    }
+    if (browsing) return;
     if (chartControls != null) {
       if (hit != null && hit.equals(selected))
         chartControls.edit(current.diagram.chart.data.get(current.diagram.chart.indexOf(hit)));

@@ -13,6 +13,7 @@ import java.util.function.BiConsumer;
 final class ChartControls extends Ui {
   final LinearLayout styles;
   private final DiagramForms forms;
+  final TableControls table;
   private final BiConsumer<Chart, UUID> changed;
   private Chart chart;
   private UUID selected;
@@ -23,6 +24,8 @@ final class ChartControls extends Ui {
         return "柱状图";
       case LINE:
         return "折线图";
+      case TABLE:
+        return "表格";
       case PIE:
         return "饼图";
       default:
@@ -30,9 +33,11 @@ final class ChartControls extends Ui {
     }
   }
 
-  ChartControls(Activity a, DiagramForms forms, BiConsumer<Chart, UUID> changed) {
+  ChartControls(
+      Activity a, DiagramForms forms, BiConsumer<Chart, UUID> changed, Runnable clearSelection) {
     super(a);
     this.forms = forms;
+    table = new TableControls(a, forms, changed, clearSelection);
     this.changed = changed;
     styles = row();
     pad(styles, 13, 3);
@@ -43,11 +48,14 @@ final class ChartControls extends Ui {
               () -> {
                 if (style == chart.style) return;
                 try {
-                  changed.accept(chart.with(style), selected);
+                  changed.accept(
+                      chart.with(style),
+                      style == Style.TABLE || chart.style == Style.TABLE ? null : selected);
                 } catch (IllegalArgumentException invalid) {
-                  toast("当前数据含负数，无法切换为饼图");
+                  toast(invalid.getMessage());
                 }
               });
+      pad(chip, 1, 0);
       chip.setTag(style);
       styles.addView(chip, lp(0, 46, 1));
     }
@@ -75,6 +83,10 @@ final class ChartControls extends Ui {
       chip.setTextColor(active ? ACCENT : MUTED);
     }
     if (browsing) return;
+    if (chart.style == Style.TABLE) {
+      table.bind(chart.table, selected, bar);
+      return;
+    }
     int index = chart.indexOf(selected);
     if (index < 0) {
       bar.addView(
@@ -94,7 +106,9 @@ final class ChartControls extends Ui {
           () ->
               forms.confirm(
                   "移除这项数据？",
-                  datum.label + "  ·  " + datum.number(),
+                  chart.table == null
+                      ? datum.label + "  ·  " + datum.number()
+                      : "对应的表格行和该行所有备注将一起移除。",
                   "移除",
                   () -> changed.accept(chart.remove(selected), null)));
     }

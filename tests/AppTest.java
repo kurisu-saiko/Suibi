@@ -979,4 +979,137 @@ public class AppTest {
     click("返回");
     waitFor("折线图  ·  2 项数据");
   }
+
+  private void tapTable(int row, int column, int height, int width) throws Exception {
+    waitFor("图谱画布");
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+    View v = get("图谱画布");
+    float density = v.getResources().getDisplayMetrics().density;
+    v.draw(new android.graphics.Canvas());
+    float zoom =
+        Float.parseFloat(((TextView) get("恢复原始比例")).getText().toString().replace("%", "")) / 100;
+    float x =
+        .5f
+            + ((column < 0 ? 18 : 36 + 112 * column + 56) - (36 + 112 * width) * .5f)
+                * density
+                * zoom
+                / v.getWidth();
+    float y =
+        .5f
+            + ((row < 0 ? 23 : 46 + 52 * row + 26) - (46 + 52 * height) * .5f)
+                * density
+                * zoom
+                / v.getHeight();
+    assertTrue(x >= 0 && x <= 1 && y >= 0 && y <= 1);
+    graphGesture(x, y, x, y);
+  }
+
+  private void enterCell(String value) {
+    ((EditText) modal("单元格内容")).setText(value);
+    formButton("保存");
+    idle();
+  }
+
+  @Test
+  public void tableCellsRowsColumnsAndUnlock() throws Exception {
+    createEmptySection();
+    tapVisible("分区图谱");
+    tapVisible("新建图");
+    type("图名，例如时间图、线索图", "日常记录");
+    tapVisible("图表");
+    tapVisible("表格");
+    assertTrue(get("表格").isSelected());
+    tapVisible("创建并打开");
+    waitFor("添加行");
+    tapTable(0, 0, 3, 3);
+    enterCell("001");
+    tapTable(0, 1, 3, 3);
+    enterCell("2.50");
+    tapTable(0, 2, 3, 3);
+    enterCell("早晨\n有雨 🌧");
+    tapTable(-1, 2, 3, 3);
+    tapVisible("改列名");
+    ((EditText) modal("列名")).setText("天气");
+    formButton("保存");
+    click("完成");
+    tapVisible("添加行");
+    tapTable(0, -1, 4, 3);
+    click("下移");
+    click("完成");
+    tapVisible("添加列");
+    ((EditText) modal("列名")).setText("地点");
+    formButton("保存");
+    tapVisible("查看全图");
+    tapTable(-1, 3, 4, 4);
+    click("删除列");
+    formButton("删除");
+    click("撤销");
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    unlockExisting();
+    click("周末记事，0 篇随笔");
+    click("分区图谱");
+    waitFor("表格  ·  4 行 4 列");
+    tapVisible("打开图表，日常记录");
+    tapVisible("查看全图");
+    tapTable(1, 2, 4, 4);
+    assertEquals("早晨\n有雨 🌧", ((EditText) modal("单元格内容")).getText().toString());
+    formButton("取消");
+    click("折线图");
+    assertTrue(get("折线图").isSelected());
+    click("返回");
+    waitFor("折线图  ·  1 项数据");
+    try (ink.suibi.domain.Book book =
+        new ink.suibi.domain.Book(
+            ink.suibi.vault.EncryptedStore.unlock(a.storage, TEST.toCharArray()))) {
+      ink.suibi.domain.Chart chart =
+          book.diagrams(book.sections().get(0).id, false).get(0).diagram.chart;
+      assertEquals("001", chart.data.get(0).label);
+      assertEquals("2.50", chart.data.get(0).number());
+      assertEquals("天气", chart.table.columns.get(2).name);
+      assertEquals("地点", chart.table.columns.get(3).name);
+      assertEquals(4, chart.table.rows.size());
+    }
+  }
+
+  @Test
+  public void tableFromChartKeepsTextAndSupportsPan() throws Exception {
+    createEmptySection();
+    click("分区图谱");
+    createGraph("表格切换", "图表");
+    click("添加数据");
+    enterDatum("星期一", "7", false);
+    tapVisible("表格");
+    tapTable(0, 1, 1, 3);
+    assertEquals("7", ((EditText) modal("单元格内容")).getText().toString());
+    enterCell("暂时待定");
+    click("柱状图");
+    assertTrue(get("表格").isSelected());
+    tapTable(0, 1, 1, 3);
+    enterCell("-5");
+    click("饼图");
+    assertTrue(get("表格").isSelected());
+    click("柱状图");
+    assertTrue(get("柱状图").isSelected());
+    click("表格");
+    tapTable(0, -1, 1, 3);
+    click("删除行");
+    formButton("删除");
+    click("撤销");
+    click("浏览模式");
+    graphGesture(.5f, .5f, .28f, .25f);
+    click("放大");
+    click("查看全图");
+    tapTable(0, 1, 1, 3);
+    assertFalse(modal("-5") instanceof EditText);
+    formButton("完成");
+    click("回到编辑");
+    tapTable(0, 1, 1, 3);
+    assertEquals("-5", ((EditText) modal("单元格内容")).getText().toString());
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    assertFalse(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing());
+  }
 }

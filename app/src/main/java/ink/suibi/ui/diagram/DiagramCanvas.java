@@ -2,8 +2,10 @@ package ink.suibi.ui.diagram;
 
 import android.graphics.*;
 import android.view.*;
+import ink.suibi.domain.Chart;
 import ink.suibi.domain.Diagram;
 import ink.suibi.domain.Diagram.Node;
+import ink.suibi.domain.Table;
 import ink.suibi.domain.Viewport;
 import ink.suibi.ui.Ui;
 import java.util.UUID;
@@ -54,6 +56,26 @@ final class DiagramCanvas extends View {
       if (graph.chart != null
           && (graph.chart.style != this.graph.chart.style
               || graph.chart.data.size() != this.graph.chart.data.size())) fitPending = true;
+      if (graph.chart != null
+          && graph.chart.style == Chart.Style.TABLE
+          && this.graph.chart.style == Chart.Style.TABLE) {
+        Table before = this.graph.chart.table, after = graph.chart.table;
+        if (before.rows.size() != after.rows.size()
+            || before.columns.size() != after.columns.size()) {
+          float right = TablePainter.INDEX + after.columns.size() * TablePainter.WIDTH;
+          float bottom = TablePainter.HEADER + after.rows.size() * TablePainter.HEIGHT;
+          double halfW = getWidth() / (2 * density * camera.zoom()),
+              halfH = getHeight() / (2 * density * camera.zoom());
+          double x = camera.worldX(0), y = camera.worldY(0);
+          if (right <= 2 * halfW) x = right / 2;
+          else if (after.columns.size() > before.columns.size()) x = right - halfW + 8;
+          else x = Math.min(x, right - halfW + 8);
+          if (bottom <= 2 * halfH) y = bottom / 2;
+          else if (after.rows.size() > before.rows.size()) y = bottom - halfH + 8;
+          else y = Math.min(y, bottom - halfH + 8);
+          camera.center(x, y);
+        }
+      }
       this.graph = graph;
       painter = null;
     }
@@ -65,7 +87,11 @@ final class DiagramCanvas extends View {
   private CanvasContent painter() {
     if (painter == null)
       painter =
-          graph.chart == null ? new DiagramPainter(ui, graph) : new ChartPainter(ui, graph.chart);
+          graph.chart == null
+              ? new DiagramPainter(ui, graph)
+              : graph.chart.style == Chart.Style.TABLE
+                  ? new TablePainter(ui, graph.chart.table)
+                  : new ChartPainter(ui, graph.chart);
     return painter;
   }
 
@@ -129,7 +155,18 @@ final class DiagramCanvas extends View {
 
   @Override
   protected void onDraw(Canvas canvas) {
-    if (fitPending) fit();
+    if (fitPending) {
+      fit();
+      if (events != null && painter() instanceof TablePainter && camera.zoom() < .78) {
+        camera.scale(.78 / camera.zoom(), 0, 0);
+        camera.center(
+            Math.min(
+                painter().extent().width() / 2, getWidth() / (2 * density * camera.zoom()) - 10),
+            Math.min(
+                painter().extent().height() / 2, getHeight() / (2 * density * camera.zoom()) - 10));
+        changed();
+      }
+    }
     float zoom = (float) camera.zoom();
     float cx = getWidth() / 2f, cy = getHeight() / 2f;
     if (events != null && graph.chart == null) {

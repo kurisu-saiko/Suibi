@@ -74,6 +74,12 @@ public final class DiagramLibrary extends Ui {
   }
 
   private String summary(Diagram graph) {
+    if (graph.chart != null && graph.chart.style == Chart.Style.TABLE)
+      return "表格  ·  "
+          + graph.chart.table.rows.size()
+          + " 行 "
+          + graph.chart.table.columns.size()
+          + " 列";
     if (graph.model == Diagram.Model.CHART)
       return ChartControls.name(graph.chart.style) + "  ·  " + graph.chart.data.size() + " 项数据";
     return kind(graph.model) + "  ·  " + graph.nodes.size() + " 个节点";
@@ -194,8 +200,24 @@ public final class DiagramLibrary extends Ui {
     Diagram.Model[] selected = {Diagram.Model.MIND_MAP};
     LinearLayout choices = column();
     add(content, choices);
+    Chart.Style[] style = {Chart.Style.BAR};
+    LinearLayout styles = row();
+    for (Chart.Style mode : Chart.Style.values()) {
+      TextView choice = link(ChartControls.name(mode), () -> {});
+      pad(choice, 1, 0);
+      choice.setTag(mode);
+      styles.addView(choice, lp(0, 46, 1));
+    }
+    add(content, styles, WRAP, 10);
     Runnable refresh =
         () -> {
+          styles.setVisibility(selected[0] == Diagram.Model.CHART ? View.VISIBLE : View.GONE);
+          for (int i = 0; i < styles.getChildCount(); i++) {
+            View v = styles.getChildAt(i);
+            boolean active = v.getTag() == style[0];
+            v.setSelected(active);
+            v.setBackground(shape(active ? SOFT : 0, active ? ACCENT : 0, 12));
+          }
           for (int i = 0; i < choices.getChildCount(); i++) {
             View frame = choices.getChildAt(i);
             boolean active = frame.getTag() == selected[0];
@@ -203,6 +225,15 @@ public final class DiagramLibrary extends Ui {
             frame.setBackground(shape(active ? SOFT : CARD, active ? ACCENT : LINE, 17));
           }
         };
+    for (int i = 0; i < styles.getChildCount(); i++) {
+      styles
+          .getChildAt(i)
+          .setOnClickListener(
+              v -> {
+                style[0] = (Chart.Style) v.getTag();
+                refresh.run();
+              });
+    }
     for (Diagram.Model type : Diagram.Model.values()) {
       LinearLayout frame = row();
       pad(frame, 12, 12);
@@ -213,7 +244,7 @@ public final class DiagramLibrary extends Ui {
       LinearLayout info = column();
       info.setPadding(d(14), 0, 0, 0);
       add(info, text(kind(type), 17, INK, true));
-      add(info, small(chart ? "用柱状图、折线图或饼图展示数据" : "展开分支，用箭头标明先后顺序"), WRAP, 7);
+      add(info, small(chart ? "创建表格、柱状图、折线图或饼图" : "展开分支，用箭头标明先后顺序"), WRAP, 7);
       frame.addView(info, lp(0, WRAP, 1));
       frame.setOnClickListener(
           v -> {
@@ -239,7 +270,10 @@ public final class DiagramLibrary extends Ui {
           }
           create.setEnabled(false);
           hideIme();
-          Diagram graph = Diagram.start(selected[0], title);
+          Diagram graph =
+              selected[0] == Diagram.Model.CHART
+                  ? Diagram.chart(new Chart(style[0], Collections.emptyList()))
+                  : Diagram.start(selected[0], title);
           events.createDiagram(
               Record.diagram(
                   scope, UUID.randomUUID(), title, graph, System.currentTimeMillis(), false),

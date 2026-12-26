@@ -42,6 +42,25 @@ public final class SchemaTest {
         Record.diagram(space, id, "A", Diagram.start(Diagram.Model.CHART, "A"), 1, false);
     byte[] sample = RecordCodec.encode(chart);
     check(sample[49] == 3 && sample[50] == 1);
+    byte[] sheet =
+        RecordCodec.encode(
+            Record.diagram(
+                space,
+                id,
+                "A",
+                Diagram.chart(chart.diagram.chart.with(ink.suibi.domain.Chart.Style.TABLE)),
+                2,
+                false));
+    check(sheet[48] == 3 && sheet[49] == 3 && sheet[50] == 4);
+    check(Arrays.equals(RecordCodec.encode(RecordCodec.decode(sheet)), sheet));
+    for (int index : new int[] {48, 49, 50, 51, sheet.length - 1}) {
+      byte[] wrong = sheet.clone();
+      wrong[index] = 99;
+      invalid(wrong);
+    }
+    invalid(Arrays.copyOf(sheet, sheet.length - 1));
+    sample[50] = 4;
+    invalid(sample);
     sample[50] = 99;
     invalid(sample);
     UUID root = doc.diagram.nodes.keySet().iterator().next();
