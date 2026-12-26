@@ -1,0 +1,226 @@
+package ink.suibi.vault;
+
+import static ink.suibi.vault.Crypto.*;
+
+import ink.suibi.domain.Record;
+import ink.suibi.domain.Store;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.security.GeneralSecurityException;
+import java.util.Arrays;
+
+/**
+ * One append-only encrypted journal. A header authenticates the key even for an empty book. Each
+ * independent GCM record is bound to the file, its offset and previous tag. Never truncate or
+ * recreate a file on an unlock or decoding error.
+ */
+public final class EncryptedStore implements Store {
+  private static final byte[] FORMAT = {'S', 'U', 'I', 'B', 'I', 1, 0, 0};
+  private static final int PREFIX = 8 + 12 + 16;
+  private static final int HEADER = PREFIX + OVERHEAD;
+  private final Storage storage;
+  private byte[] key, header, lastTag;
+  private long end;
+  private volatile boolean readOnly;
+  private boolean loaded;
+
+  public static final class Locked extends IOException {}
+
+  public static final class Unsupported extends IOException {}
+
+  public static final class Conflict extends IOException {}
+
+  private EncryptedStore(Storage storage) {
+    this.storage = storage;
+  }
+
+  /** Only call with a file newly created by the caller. The passphrase is consumed. */
+  public static EncryptedStore create(Storage storage, char[] phrase) throws IOException {
+    return initialize(storage, phrase, true);
+  }
+
+  public static EncryptedStore unlock(Storage storage, char[] phrase) throws IOException {
+    return initialize(storage, phrase, false);
+  }
+
+  private static EncryptedStore initialize(Storage storage, char[] phrase, boolean create)
+      throws IOException {
+    EncryptedStore store = new EncryptedStore(storage);
+    boolean ok = false;
+    try {
+      if (phrase.length == 0) throw new Locked();
+      try (Storage.Access io = storage.open(create)) {
+        if (create) {
+          if (io.size() != 0) throw new Conflict();
+          byte[] salt = random(16);
+          byte[] prefix =
+              ByteBuffer.allocate(PREFIX)
+                  .put(FORMAT)
+                  .putInt(MEMORY_KIB)
+                  .putInt(PASSES)
+                  .putInt(LANES)
+                  .put(salt)
+                  .array();
+          store.key = derive(phrase, salt);
+          byte[] check = seal(store.key, prefix, new byte[0]);
+          store.header = ByteBuffer.allocate(HEADER).put(prefix).put(check).array();
+          if (io.size() != 0) throw new Conflict();
+          writeAndVerify(io, 0, store.header);
+        } else {
+          if (io.size() < HEADER) throw new Unsupported();
+          store.header = read(io, 0, HEADER);
+          ByteBuffer raw = ByteBuffer.wrap(store.header);
+          byte[] magic = new byte[8];
+          raw.get(magic);
+          // A corrupt header must never control the KDF memory or CPU cost.
+          if (!Arrays.equals(magic, FORMAT)
+              || raw.getInt() != MEMORY_KIB
+              || raw.getInt() != PASSES
+              || raw.getInt() != LANES) throw new Unsupported();
+          byte[] salt = new byte[16];
+          raw.get(salt);
+          store.key = derive(phrase, salt);
+          try {
+            open(
+                store.key,
+                Arrays.copyOf(store.header, PREFIX),
+                Arrays.copyOfRange(store.header, PREFIX, HEADER));
+          } catch (GeneralSecurityException e) {
+            throw new Locked();
+          }
+        }
+        store.advance(HEADER, store.header);
+      }
+      ok = true;
+      return store;
+    } catch (GeneralSecurityException e) {
+      throw new IOException("Encryption unavailable", e);
+    } finally {
+      Arrays.fill(phrase, '\0');
+      if (!ok) store.close();
+    }
+  }
+
+  private static byte[] read(Storage.Access io, long offset, int size) throws IOException {
+    byte[] b = new byte[size];
+    io.read(offset, b);
+    return b;
+  }
+
+  private static void writeAndVerify(Storage.Access io, long offset, byte[] frame)
+      throws IOException {
+    io.write(offset, frame);
+    io.sync();
+    if (io.size() != offset + frame.length || !Arrays.equals(frame, read(io, offset, frame.length)))
+      throw new IOException("Write verification failed");
+  }
+
+  private void advance(long next, byte[] frame) {
+    end = next;
+    lastTag = Arrays.copyOfRange(frame, frame.length - 16, frame.length);
+  }
+
+  private byte[] context(int length) {
+    return ByteBuffer.allocate(HEADER + 28)
+        .put(header)
+        .putLong(end)
+        .put(lastTag)
+        .putInt(length)
+        .array();
+  }
+
+  @Override
+  public void replay(Receiver receiver) throws IOException {
+    if (loaded || key == null) throw new IllegalStateException();
+    try (Storage.Access io = storage.open(false)) {
+      long limit = io.size();
+      if (limit < HEADER || !Arrays.equals(header, read(io, 0, HEADER))) throw new Conflict();
+      while (end < limit) {
+        if (limit - end < 4) {
+          readOnly = true;
+          break;
+        }
+        int n = ByteBuffer.wrap(read(io, end, 4)).getInt();
+        if (n < OVERHEAD || n > RecordCodec.LIMIT + OVERHEAD || n > limit - end - 4) {
+          readOnly = true;
+          break;
+        }
+        byte[] blob = read(io, end + 4, n);
+        byte[] plain;
+        try {
+          plain = open(key, context(n), blob);
+        } catch (GeneralSecurityException e) {
+          readOnly = true;
+          break;
+        }
+        try {
+          receiver.receive(RecordCodec.decode(plain));
+        } finally {
+          Arrays.fill(plain, (byte) 0);
+        }
+        advance(end + 4 + n, blob);
+      }
+      loaded = true;
+    }
+  }
+
+  @Override
+  public void append(Record change) throws IOException {
+    if (!loaded || key == null || readOnly) throw new Conflict();
+    byte[] data = RecordCodec.encode(change);
+    byte[] blob;
+    try {
+      blob = seal(key, context(data.length + OVERHEAD), data);
+    } catch (GeneralSecurityException e) {
+      throw new IOException("Encryption failed", e);
+    } finally {
+      Arrays.fill(data, (byte) 0);
+    }
+    byte[] frame = ByteBuffer.allocate(4 + blob.length).putInt(blob.length).put(blob).array();
+    try (Storage.Access io = storage.open(true)) {
+      if (io.size() != end
+          || !Arrays.equals(header, read(io, 0, HEADER))
+          || !Arrays.equals(lastTag, read(io, end - 16, 16))) throw new Conflict();
+      writeAndVerify(io, end, frame);
+    }
+    advance(end + frame.length, frame);
+  }
+
+  /** Emergency draft exists in process memory only, encrypted and bound to this vault. */
+  public byte[] protectDraft(Record r) throws IOException {
+    byte[] payload = RecordCodec.encode(r);
+    try {
+      return seal(key, header, payload);
+    } catch (GeneralSecurityException e) {
+      throw new IOException(e);
+    } finally {
+      Arrays.fill(payload, (byte) 0);
+    }
+  }
+
+  public Record recoverDraft(byte[] sealed) throws IOException {
+    byte[] plain;
+    try {
+      plain = open(key, header, sealed);
+    } catch (GeneralSecurityException e) {
+      throw new IOException(e);
+    }
+    try {
+      return RecordCodec.decode(plain);
+    } finally {
+      Arrays.fill(plain, (byte) 0);
+    }
+  }
+
+  @Override
+  public boolean readOnly() {
+    return readOnly;
+  }
+
+  @Override
+  public void close() {
+    if (key != null) Arrays.fill(key, (byte) 0);
+    key = null;
+    readOnly = true;
+  }
+}

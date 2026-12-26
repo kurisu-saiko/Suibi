@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="随笔" android:icon="@drawable/launcher"
+        android:roundIcon="@drawable/launcher" android:theme="@style/Theme.Suibi"
+        android:allowBackup="false" android:fullBackupContent="@xml/exclusions"
+        android:dataExtractionRules="@xml/extraction" android:usesCleartextTraffic="false"
+        android:enableOnBackInvokedCallback="false" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:launchMode="singleTask" android:allowTaskReparenting="false"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

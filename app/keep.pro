@@ -1,0 +1,7 @@
+-keep class ink.suibi.MainActivity { *; }
+-dontwarn javax.naming.**
+-dontwarn java.lang.management.**
+-dontwarn javax.security.auth.**
+-dontwarn java.security.cert.CertPathChecker
+-dontwarn java.security.cert.PKIXRevocationChecker*
+-dontwarn org.bouncycastle.**

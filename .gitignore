@@ -1,0 +1,27 @@
+.gradle/
+.idea/
+build/
+out/
+*.iml
+.DS_Store
+local.properties
+*.apk
+*.aab
+*.idsig
+*.p12
+*.pfx
+*.pem
+*.key
+*.jks
+*.keystore
+*.enc
+*.enc.*
+*.db
+*.sqlite*
+.env
+.env.*
+key.properties
+signing.properties
+pass
+# Keep the pre-release review drafts out of the distribution.
+/docs/GOAL*.md
