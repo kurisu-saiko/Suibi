@@ -55,7 +55,7 @@ public final class Gate extends Ui {
     add(actionsBox, button("打开已有随笔库", "folder", false, () -> actions.pick(false)), WRAP, 12);
     add(actionsBox, center(small("完全离线    ·    本地加密    ·    无需账号")), WRAP, 30);
     add(pane, actionsBox);
-    add(pane, space(28));
+    gap(pane, 28);
     return scroll(pane);
   }
 

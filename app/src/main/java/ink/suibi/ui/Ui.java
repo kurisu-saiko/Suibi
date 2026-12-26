@@ -70,10 +70,9 @@ public class Ui {
     v.setPadding(d(x), d(y), d(x), d(y));
   }
 
-  public View space(int h) {
-    View v = new View(a);
-    v.setMinimumHeight(d(h));
-    return v;
+  public void gap(LinearLayout box, int dp) {
+    // A plain WRAP_CONTENT View consumes the remaining viewport on ScrollView remeasure.
+    add(box, new Space(a), dp, 0);
   }
 
   public void rule(LinearLayout layout) {

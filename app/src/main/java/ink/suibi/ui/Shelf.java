@@ -78,11 +78,12 @@ public final class Shelf extends Ui {
       }
     } else {
       add(area, small("共 " + sections.size() + " 个分区"), WRAP, 7);
-      add(area, space(12));
+      gap(area, 12);
       int index = 0;
       for (Book.Section s : sections) {
         FrameLayout card = new FrameLayout(a);
-        card.setBackground(shape(PAPER, 0, 18));
+        card.setContentDescription(s.name + "，" + s.count + " 篇随笔");
+        action(card, PAPER, LINE, 18, () -> events.list(s.id, false));
         card.setClipToOutline(true);
         FrameLayout.LayoutParams sc =
             new FrameLayout.LayoutParams(d(177), d(110), Gravity.END | Gravity.BOTTOM);
@@ -93,10 +94,16 @@ public final class Shelf extends Ui {
         add(name, cut(headline(s.name, 21), 2));
         add(name, small(s.count + " 篇随笔"), WRAP, 8);
         card.addView(name, new FrameLayout.LayoutParams(ALL, ALL));
-        View front = new View(a);
-        front.setContentDescription(s.name + "，" + s.count + " 篇随笔");
-        action(front, 0, LINE, 18, () -> events.list(s.id, false));
-        card.addView(front, new FrameLayout.LayoutParams(ALL, ALL));
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        ImageView arrow = new ImageView(a);
+        arrow.setImageDrawable(new Glyph("arrow", GREEN, d(20)));
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        arrow.setBackground(shape(WHITE, 0, 16));
+        pad(arrow, 5, 5);
+        FrameLayout.LayoutParams at =
+            new FrameLayout.LayoutParams(d(30), d(30), Gravity.END | Gravity.CENTER_VERTICAL);
+        at.setMarginEnd(d(14));
+        card.addView(arrow, at);
         add(area, card, 114, 13);
       }
     }
@@ -175,7 +182,7 @@ public final class Shelf extends Ui {
       add(content, center(text(trash ? "回收站是空的" : "这里还没有随笔", 18, INK, true)), WRAP, 14);
       if (!trash && !book.readOnly()) add(content, center(small("从今天的一句话开始")), WRAP, 9);
     } else {
-      add(content, space(11));
+      gap(content, 11);
       SimpleDateFormat month = new SimpleDateFormat("yyyy 年 M 月", Locale.CHINA);
       SimpleDateFormat date = new SimpleDateFormat("M 月 d 日   HH:mm", Locale.CHINA);
       String prior = "";

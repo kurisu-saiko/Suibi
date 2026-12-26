@@ -2,11 +2,11 @@
 
 一款完全离线的 Android 纯文字随笔应用。用一把主密钥打开本机随笔库，把日记、灵感和其他文字保存在各自的分区里。
 
-**[下载签名 APK](https://github.com/kurisu-saiko/Suibi/releases/download/v1.0.0/Suibi-1.0.0.apk)**　·　[GitHub Releases](https://github.com/kurisu-saiko/Suibi/releases)　·　[使用说明](docs/使用说明.md)　·　[测试记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
+**[GitHub Releases · 下载签名 APK](https://github.com/kurisu-saiko/Suibi/releases/latest)**　·　[使用说明](docs/使用说明.md)　·　[测试记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
 
 ## 快速开始
 
-1. 在 [v1.0.0 Release](https://github.com/kurisu-saiko/Suibi/releases/tag/v1.0.0) 的 Assets 中下载 `Suibi-1.0.0.apk`。需要 Android 8.0 或更高版本。
+1. 在 [版本列表](https://github.com/kurisu-saiko/Suibi/releases) 的 Assets 中选择 APK。需要 Android 8.0 或更高版本。使用同一签名的更新包时请直接覆盖安装。
 2. 首次使用时创建随笔库。建议选择手机内部存储的独立文件夹，例如 `Documents/Suibi`。
 3. 设置并确认主密钥。创建分区，点「写随笔」。标题可留空，编辑器会自动保存。
 
@@ -17,7 +17,7 @@
 - 可创建、命名和切换分区。各分区的文章、草稿与回收站独立，不做跨区汇总。
 - 文件只写入本机。没有账号、联网权限、统计上报、云同步、导出或备份。
 - 主密钥解锁整个随笔库。分区用于整理内容，解锁后可以自由切换。
-- 熄屏、切入后台或点击锁图标时自动锁定。文件管理器可以看到密文文件，无法直接查看随笔内容。
+- 熄屏或锁屏才自动锁定，也可以点锁图标主动锁定。正常切换应用保留当前页面。冷启动或进程被回收后，需要输入主密钥重新解锁。
 
 [版本记录](CHANGELOG.md) 列出了本版功能和限制。发布包已通过签名检查和 Android 模拟测试，尚未经过真机验证或独立安全审计。
 
@@ -42,16 +42,16 @@
 ./gradlew :app:testDebugUnitTest
 ```
 
-发布包解析测试需要额外传入 APK 的绝对路径，例如运行 `./gradlew :app:testDebugUnitTest -Dsuibi.test.apk=/path/to/Suibi-1.0.0.apk`。没有指定文件时跳过此项。
+发布包解析测试需要额外传入 APK 的绝对路径，例如运行 `./gradlew :app:testDebugUnitTest -Dsuibi.test.apk=/path/to/Suibi-1.0.1.apk`。没有指定文件时跳过此项。
 
-v1.0.0 的发布 APK 由 Linux ARM64 构建脚本生成。将 Java 17、aapt2、zipalign、python3 放入 PATH，设置 ANDROID_JAR、BC_JAR、R8_JAR 和 APKSIGNER_JAR。资源工具如果不支持平台 35 的资源表，可用 RES_JAR 指向平台 34 的 android.jar。
+v1.0.1 的发布 APK 由 Linux ARM64 构建脚本生成。将 Java 17、aapt2、zipalign、python3 放入 PATH，设置 ANDROID_JAR、BC_JAR、R8_JAR 和 APKSIGNER_JAR。资源工具如果不支持平台 35 的资源表，可用 RES_JAR 指向平台 34 的 android.jar。
 
 ```sh
 ./tools/test.sh
 ./tools/package.sh
 ```
 
-产物在 `build/release/Suibi-1.0.0.apk`。tools/package.sh 默认在本机用户目录下的 .local/share/suibi-signing 生成或复用签名密钥，可指定 KEY_DIR。签名私钥和密码均未打入源码包。该密钥只用于签发 APK，和用户的随笔主密钥完全独立。覆盖安装需要相同签名，重新生成签名的自编译版本不能直接覆盖已安装的发布版。
+产物在 `build/release/Suibi-1.0.1.apk`。tools/package.sh 默认在本机用户目录下的 .local/share/suibi-signing 生成或复用签名密钥，可指定 KEY_DIR。签名私钥和密码均未打入源码包。该密钥只用于签发 APK，和用户的随笔主密钥完全独立。覆盖安装需要相同签名，重新生成签名的自编译版本不能直接覆盖已安装的发布版。
 
 本版已验证 Linux 脚本构建路径。Android Studio 的 Gradle 构建路径尚未单独验证。
 

@@ -5,6 +5,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.content.*;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -132,6 +133,98 @@ public class AppTest {
   public void cleanup() throws Exception {
     if (controller != null) controller.pause().stop().destroy();
     Files.deleteIfExists(file);
+  }
+
+  // Verify that the item actually reaches the screen, then dispatch real touch events instead
+  // of invoking an OnClickListener directly on a potentially clipped or covered view.
+  private void tapVisible(String text) throws Exception {
+    waitFor(text);
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(80));
+    View item = get(text);
+    Rect bounds = new Rect();
+    int[] location = new int[2];
+    item.getLocationInWindow(location);
+    boolean visible = item.getGlobalVisibleRect(bounds);
+    assertTrue(
+        text
+            + " at y="
+            + location[1]
+            + " not visible in "
+            + tree().getHeight()
+            + "px window, bounds "
+            + bounds,
+        visible && bounds.height() > 0 && bounds.width() > 0);
+    long now = SystemClock.uptimeMillis();
+    for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+      MotionEvent e =
+          MotionEvent.obtain(
+              now, now + action * 30, action, bounds.exactCenterX(), bounds.exactCenterY(), 0);
+      e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+      try {
+        assertTrue("Touch missed " + text, a.dispatchTouchEvent(e));
+      } finally {
+        e.recycle();
+      }
+    }
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150));
+  }
+
+  private void createEmptySection() throws Exception {
+    a.selected(true);
+    idle();
+    type("输入新密钥，至少 8 个字符", TEST);
+    type("再次输入主密钥", TEST);
+    click("创建并进入");
+    click("新建分区");
+    type("例如，生活随记", "周末记事");
+    click("创建分区");
+    waitFor("这里还没有随笔");
+  }
+
+  @Test
+  public void emptySectionRemainsVisibleAndTappableAfterUnlock() throws Exception {
+    createEmptySection();
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    waitFor("解锁随笔库");
+    type("输入主密钥", TEST);
+    click("解锁");
+    waitFor("共 1 个分区");
+    tapVisible("周末记事");
+    waitFor("这里还没有随笔");
+    tapVisible("写随笔");
+    type("写下此刻的想法…", "空分区的第一篇");
+    click("返回");
+    waitFor("1 篇随笔   ·   最近修改在前");
+    tapVisible("空分区的第一篇");
+    waitFor("标题（可选）");
+  }
+
+  @Test
+  public void plainAppSwitchPreservesEmptySectionAndActiveEditor() throws Exception {
+    createEmptySection();
+    controller.pause().stop();
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
+    controller.restart().start().resume().visible();
+    idle();
+    assertNull("Switching apps must not lock", get("解锁随笔库"));
+    waitFor("这里还没有随笔");
+    click("写随笔");
+    type("写下此刻的想法…", "切屏时的内容");
+    controller.pause().stop();
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(80));
+    controller.restart().start().resume().visible();
+    idle();
+    assertNull(get("解锁随笔库"));
+    waitFor("切屏时的内容");
+    assertTrue(get("切屏时的内容") instanceof EditText);
+    waitFor("已保存");
+    controller.pause().stop();
+    a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+    idle();
+    controller.restart().start().resume().visible();
+    waitFor("解锁随笔库");
+    assertNull(get("切屏时的内容"));
   }
 
   @Test
@@ -277,6 +370,9 @@ public class AppTest {
     waitFor("第一篇");
     controller.pause().stop().restart().start().resume().visible();
     idle();
+    assertNull(get("解锁随笔库"));
+    waitFor("第一篇");
+    click("立即锁定");
     waitFor("解锁随笔库");
     assertNull(get("第一篇"));
   }

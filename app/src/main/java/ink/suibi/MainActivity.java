@@ -41,7 +41,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   private FrameLayout host;
   private Ui kit;
   private Uri folder;
-  private boolean creating, busy, started;
+  private boolean creating, busy;
   private Session session;
   private Shelf shelf;
   private Editor editor;
@@ -206,11 +206,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
             Record recovered = draft;
             ui.post(
                 () -> {
-                  if (epoch != token
-                      || !started
-                      || isFinishing()
-                      || isDestroyed()
-                      || lockedDevice()) {
+                  if (epoch != token || isFinishing() || isDestroyed() || lockedDevice()) {
                     WORK.execute(active.book::close);
                     if (epoch == token && !isDestroyed() && session == null) {
                       busy = false;
@@ -255,7 +251,7 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
 
   @Override
   public void sections() {
-    show(shelf.sections(), this::lock);
+    show(shelf.sections(), () -> moveTaskToBack(true));
   }
 
   @Override
@@ -415,15 +411,9 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
   }
 
   @Override
-  protected void onStart() {
-    super.onStart();
-    started = true;
-  }
-
-  @Override
   protected void onResume() {
     super.onResume();
-    if (session != null && lockedDevice()) lock();
+    if ((session != null || busy) && lockedDevice()) lock();
   }
 
   @Override
@@ -435,8 +425,9 @@ public class MainActivity extends Activity implements Gate.Actions, Shelf.Action
 
   @Override
   protected void onStop() {
-    started = false;
-    if (session != null || busy || folder != null) lock();
+    // Stopping also happens when the user switches apps. Keep the live session in RAM.
+    // The screen-off receiver stays registered until onDestroy, including while stopped.
+    if (lockedDevice()) lock();
     super.onStop();
   }
 
