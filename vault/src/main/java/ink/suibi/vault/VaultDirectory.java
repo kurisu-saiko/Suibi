@@ -7,7 +7,8 @@ public interface VaultDirectory {
   enum Slot {
     CURRENT("vault.enc"),
     STAGING("vault.rekey.new.enc"),
-    ORIGINAL("vault.rekey.old.enc");
+    ORIGINAL("vault.rekey.old.enc"),
+    RECOVERING("vault.recovery.tmp.enc");
     public final String name;
 
     Slot(String name) {

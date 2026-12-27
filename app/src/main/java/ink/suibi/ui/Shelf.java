@@ -13,10 +13,16 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public final class Shelf extends Ui {
+  private static final int[] COVERS = {1, 2, 0, 6, 5, 4, 3};
+
   public interface Actions {
     void appearance();
 
     void changeKey();
+
+    String readOnlyReason();
+
+    void recoverCopy();
 
     void index(UUID section);
 
@@ -59,9 +65,11 @@ public final class Shelf extends Ui {
     if (book.wallpaper().art != null) protectHeader(page);
     add(page, bar);
     if (book.readOnly()) {
-      TextView warning = text("有记录无法读取或版本较新。仅显示此前已验证的内容，当前只读。", 14, RUST, false);
-      warning.setBackgroundColor(SOFT);
-      pad(warning, gutter, 10);
+      LinearLayout warning = row();
+      warning.addView(text("只读  ·  " + events.readOnlyReason(), 14, RUST, true), lp(0, WRAP, 1));
+      warning.addView(link("查看原因", events::recoverCopy), lp(WRAP, 48, 0));
+      pad(warning, 15, 4);
+      action(warning, SOFT, 0, 0, events::recoverCopy);
       add(page, warning);
     }
     return page;
@@ -106,37 +114,53 @@ public final class Shelf extends Ui {
     LinearLayout page = page(bar);
     LinearLayout area = body(page, Record.GLOBAL);
     List<Book.Section> sections = book.sections();
-    add(area, headline("我的分区", 30), WRAP, 10);
+    if (inkStyle) {
+      add(
+          area,
+          banner(3, "我的分区", sections.isEmpty() ? "" : "共 " + sections.size() + " 个分区", true),
+          126,
+          0);
+      rule(area);
+    } else add(area, headline("我的分区", 30), WRAP, 10);
     if (sections.isEmpty()) {
-      add(area, new Landscape(a, 0, false), 186, 30);
+      if (!inkStyle) add(area, new Landscape(a, 0, false), 186, 30);
+      else gap(area, 46);
       if (!book.readOnly()) {
         add(area, center(text("创建第一个分区", 19, INK, true)), WRAP, 12);
         add(area, center(small("把生活、日记和灵感分开收藏")), WRAP, 12);
       }
     } else {
-      add(area, small("共 " + sections.size() + " 个分区"), WRAP, 7);
-      gap(area, 12);
+      if (!inkStyle) add(area, small("共 " + sections.size() + " 个分区"), WRAP, 7);
+      gap(area, inkStyle ? 5 : 12);
       int index = 0;
       for (Book.Section s : sections) {
         FrameLayout card = new FrameLayout(a);
         card.setContentDescription(s.name + "，" + s.count + " 篇随笔");
-        action(card, CARD, LINE, 18, () -> events.list(s.id, false));
+        action(card, CARD, inkStyle ? 0 : LINE, inkStyle ? 7 : 18, () -> events.list(s.id, false));
         card.setClipToOutline(true);
         FrameLayout.LayoutParams sc =
             new FrameLayout.LayoutParams(d(168), ALL, Gravity.END | Gravity.BOTTOM);
         card.addView(
-            s.art == null ? new Landscape(a, index, true) : photos.tile(s.id, s.art, 640, 0, true),
+            s.art == null
+                ? art(inkStyle ? COVERS[index % COVERS.length] : index, InkScene.Layout.TILE)
+                : photos.tile(s.id, s.art, 640, 0, true),
             sc);
         index++;
         View veil = new View(a);
         veil.setBackground(
             new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {CARD, alpha(CARD, 198), alpha(CARD, 0), alpha(CARD, 0)}));
+                new int[] {CARD, alpha(CARD, 190), alpha(CARD, 24), alpha(CARD, 0)}));
         card.addView(veil, sc);
         LinearLayout name = column();
         name.setGravity(Gravity.CENTER_VERTICAL);
-        name.setPadding(d(20), d(18), d(126), d(18));
+        name.setPadding(d(18), d(9), d(110), d(9));
+        if (inkStyle) {
+          TextView number = text(String.format(Locale.ROOT, "%02d", index), 12, ACCENT, true);
+          number.setLetterSpacing(.17f);
+          add(name, number, WRAP, 0);
+          gap(name, 4);
+        }
         add(name, cut(headline(s.name, 21), 2));
         add(name, small(s.count + " 篇随笔  ·  " + chapters.total(s.id) + " 字"), WRAP, 8);
         card.addView(name, new FrameLayout.LayoutParams(ALL, ALL));
@@ -150,7 +174,7 @@ public final class Shelf extends Ui {
             new FrameLayout.LayoutParams(d(30), d(30), Gravity.END | Gravity.CENTER_VERTICAL);
         at.setMarginEnd(d(14));
         card.addView(arrow, at);
-        add(area, card, 114, 13);
+        add(area, card, inkStyle ? 134 : 114, inkStyle ? 12 : 13);
       }
     }
     if (!book.readOnly()) footer(page, "新建分区", "plus", () -> events.name(null));
@@ -240,7 +264,7 @@ public final class Shelf extends Ui {
         } else
           art =
               current == null
-                  ? new Landscape(a, 0, false)
+                  ? art(1, InkScene.Layout.FOOT)
                   : photos.tile(id, current, 640, 15, true);
         preview.addView(art, new FrameLayout.LayoutParams(ALL, ALL));
         boolean custom = pending != null || current != null;
@@ -326,6 +350,8 @@ public final class Shelf extends Ui {
       right(bar, "trash", "本分区回收站", () -> events.list(section, true));
     }
     LinearLayout page = page(bar), content = body(page, trash ? null : section);
+    boolean custom = !trash && book.art(section) != null;
+    boolean inkHead = inkStyle && !trash && !custom;
     LinearLayout heading = row();
     heading.addView(cut(headline(trash ? "回收站" : name, 29), 2), lp(0, WRAP, 1));
     if (!trash && !book.readOnly()) {
@@ -333,7 +359,17 @@ public final class Shelf extends Ui {
       glyph(edit, "pen", ACCENT, 17);
       heading.addView(edit);
     }
-    add(content, heading, WRAP, 8);
+    if (inkHead) {
+      FrameLayout front = new FrameLayout(a);
+      View painting = art(1, InkScene.Layout.BANNER);
+      front.addView(painting, new FrameLayout.LayoutParams(ALL, ALL));
+      if (heading.getChildCount() > 1) {
+        View edit = heading.getChildAt(1);
+        edit.setBackground(shape(alpha(CARD, 238), 0, 7));
+      }
+      front.addView(heading, new FrameLayout.LayoutParams(ALL, WRAP, Gravity.CENTER_VERTICAL));
+      add(content, front, 106, 0);
+    } else add(content, heading, WRAP, 8);
     List<Record> notes = book.list(section, trash);
     LinearLayout details = row();
     details.addView(
@@ -345,13 +381,23 @@ public final class Shelf extends Ui {
       TextView index = center(text("索引", 16, ACCENT, true));
       glyph(index, "book", ACCENT, 21);
       index.setContentDescription("分区索引");
-      action(index, CARD, LINE, 15, () -> events.index(section));
+      action(
+          index,
+          inkStyle ? SOFT : CARD,
+          inkStyle ? 0 : LINE,
+          inkStyle ? 7 : 15,
+          () -> events.index(section));
       pad(index, 14, 0);
       nav.addView(index, lp(0, 56, 1));
       nav.addView(new Space(a), lp(11, 1, 0));
       LinearLayout entry = row();
       entry.setContentDescription("分区图谱");
-      action(entry, CARD, LINE, 15, () -> events.diagrams(section, false));
+      action(
+          entry,
+          inkStyle ? SOFT : CARD,
+          inkStyle ? 0 : LINE,
+          inkStyle ? 7 : 15,
+          () -> events.diagrams(section, false));
       pad(entry, 15, 0);
       TextView title = text("图谱", 16, ACCENT, true);
       glyph(title, "graph", ACCENT, 21);
@@ -363,7 +409,6 @@ public final class Shelf extends Ui {
       nav.addView(entry, lp(0, 56, 1.3f));
       add(content, nav, WRAP, 16);
     }
-    boolean custom = !trash && book.art(section) != null;
     if (custom)
       add(
           content,
@@ -371,7 +416,8 @@ public final class Shelf extends Ui {
           notes.isEmpty() ? 175 : 116,
           18);
     if (notes.isEmpty()) {
-      if (!custom) add(content, new Landscape(a, trash ? 1 : 3, false), 174, 30);
+      if (!custom && !inkHead) add(content, art(trash ? 1 : 3, InkScene.Layout.FOOT), 174, 30);
+      if (inkHead) gap(content, 48);
       add(content, center(text(trash ? "回收站是空的" : "这里还没有随笔", 18, INK, true)), WRAP, 14);
       if (!trash && !book.readOnly()) add(content, center(small("从今天的一句话开始")), WRAP, 9);
     } else {
@@ -396,9 +442,11 @@ public final class Shelf extends Ui {
           body = body.substring(split).trim();
         }
         LinearLayout card = column();
-        pad(card, 17, 15);
+        boolean inkRow = inkStyle && book.wallpaper().art == null;
+        pad(card, inkRow ? 4 : 17, 15);
         LinearLayout summary = column();
-        add(summary, cut(text(title.isEmpty() ? "无标题" : title, 18, INK, true), 1));
+        String caption = title.isEmpty() ? "无标题" : title;
+        add(summary, cut(inkStyle ? headline(caption, 21) : text(caption, 18, INK, true), 1));
         if (!body.isEmpty()) {
           TextView brief = cut(text(body.replace('\n', ' '), 14, MUTED, false), 2);
           brief.setLineSpacing(d(4), 1);
@@ -419,9 +467,16 @@ public final class Shelf extends Ui {
         if (trash && !book.readOnly())
           bottom.addView(link("恢复", () -> events.restore(section, n.id)));
         add(card, bottom, WRAP, 10);
-        if (!trash) action(card, CARD, LINE, 16, () -> events.edit(section, n.id));
-        else card.setBackground(shape(CARD, LINE, 16));
-        add(content, card, WRAP, 11);
+        if (!trash)
+          action(
+              card,
+              inkRow ? 0 : CARD,
+              inkRow ? 0 : LINE,
+              inkStyle ? 7 : 16,
+              () -> events.edit(section, n.id));
+        else if (!inkRow) card.setBackground(shape(CARD, LINE, 16));
+        add(content, card, WRAP, inkRow ? 1 : 11);
+        if (inkRow) rule(content);
       }
     }
     if (!book.readOnly() && !trash) footer(page, "写随笔", "pen", () -> events.edit(section, null));

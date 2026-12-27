@@ -6,6 +6,11 @@ import java.io.IOException;
 public interface Store extends AutoCloseable {
   interface Receiver {
     void receive(Record record) throws IOException;
+
+    /** A legacy multi-document snapshot must be validated in full before exposing any part. */
+    default void receiveGroup(java.util.List<Record> records) throws IOException {
+      throw new IOException("Group replay unsupported");
+    }
   }
 
   void replay(Receiver receiver) throws IOException;

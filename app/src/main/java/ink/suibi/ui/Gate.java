@@ -30,23 +30,48 @@ public final class Gate extends SecretForm {
 
   private FrameLayout scene(boolean large) {
     FrameLayout frame = new FrameLayout(a);
-    frame.addView(new Landscape(a, 0, false), new FrameLayout.LayoutParams(ALL, ALL));
-    TextView title = headline("随笔", large ? 43 : 37);
+    View scene = art(large ? 4 : 0, InkScene.Layout.COVER);
+    if (scene instanceof InkScene) ((InkScene) scene).enableTour();
+    frame.addView(scene, new FrameLayout.LayoutParams(ALL, ALL));
+    TextView title = headline(inkStyle ? "随\n笔" : "随笔", large ? 43 : 35);
+    title.setContentDescription("随笔");
     title.setLetterSpacing(.12f);
     FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(WRAP, WRAP);
     at.leftMargin = d(28);
-    at.topMargin = d(large ? 38 : 28);
+    at.topMargin = d(large ? 34 : 19);
     frame.addView(title, at);
+    if (inkStyle) {
+      FrameLayout.LayoutParams stamp = new FrameLayout.LayoutParams(d(22), d(22));
+      stamp.leftMargin = d(large ? 85 : 78);
+      stamp.topMargin = d(large ? 114 : 83);
+      frame.addView(seal("记"), stamp);
+      if (large) {
+        TextView tip = small("轻点换景");
+        tip.setLetterSpacing(.14f);
+        FrameLayout.LayoutParams hint =
+            new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
+        hint.setMarginEnd(d(24));
+        hint.bottomMargin = d(6);
+        frame.addView(tip, hint);
+      }
+    }
     return frame;
   }
 
   public View welcome() {
     LinearLayout pane = column();
     pane.setGravity(Gravity.CENTER_VERTICAL);
-    add(pane, scene(true), 233, 8);
+    add(
+        pane,
+        scene(true),
+        inkStyle
+            ? Math.max(
+                218, Math.min(384, a.getResources().getConfiguration().screenHeightDp * 45 / 100))
+            : 233,
+        8);
     LinearLayout actionsBox = column();
     pad(actionsBox, 27, 12);
-    add(actionsBox, headline("写给自己", 26));
+    add(actionsBox, headline("写给自己", inkStyle ? 29 : 26));
     TextView info = text("在本机创建加密随笔库，用一把密钥打开。", 15, MUTED, false);
     info.setLineSpacing(d(4), 1);
     add(actionsBox, info, WRAP, 10);
@@ -62,7 +87,8 @@ public final class Gate extends SecretForm {
     create = isNew;
     LinearLayout pane = column();
     pane.setGravity(Gravity.CENTER_VERTICAL);
-    if (!create) add(pane, scene(false), 178, 0);
+    if (!create) add(pane, scene(false), inkStyle ? 201 : 178, 0);
+    else if (inkStyle) add(pane, art(2, InkScene.Layout.FOOT), 108, 0);
     LinearLayout box = column();
     pad(box, 26, 16);
     add(box, headline(create ? "设置主密钥" : "解锁随笔库", 25));

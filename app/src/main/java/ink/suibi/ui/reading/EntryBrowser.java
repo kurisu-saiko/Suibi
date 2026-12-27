@@ -153,7 +153,7 @@ final class EntryBrowser extends Ui {
             Entry e = getItem(i);
             LinearLayout box = column(), card = column(), line = row();
             pad(card, 14, 12);
-            TextView title = cut(text(e.name, 17, INK, true), 1);
+            TextView title = cut(inkStyle ? headline(e.name, 19) : text(e.name, 17, INK, true), 1);
             line.addView(title, lp(0, WRAP, 1));
             TextView category = text(EntryLabels.label(e), 13, ACCENT, true);
             pad(category, 6, 0);
@@ -164,14 +164,15 @@ final class EntryBrowser extends Ui {
                 "查看索引，" + e.name + "，" + EntryLabels.label(e) + "，" + location(e));
             action(
                 card,
-                CARD,
-                LINE,
-                14,
+                inkStyle ? 0 : CARD,
+                inkStyle ? 0 : LINE,
+                inkStyle ? 6 : 14,
                 () -> {
                   remember();
                   inspect(e.ref);
                 });
-            add(box, card, WRAP, 7);
+            add(box, card, WRAP, inkStyle ? 1 : 7);
+            if (inkStyle) rule(box);
             return box;
           }
         });

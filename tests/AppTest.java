@@ -36,10 +36,31 @@ public class AppTest {
 
   public static class ActivityUnderTest extends MainActivity {
     BookTest.FileStorage storage;
+    RotationTest.Fileset destination;
 
     @Override
     protected Storage locate(Uri uri, boolean create) throws IOException {
+      if (destination != null && uri.getLastPathSegment().endsWith("/Copy"))
+        return destination.file(ink.suibi.vault.VaultDirectory.Slot.CURRENT, create);
       return storage;
+    }
+
+    @Override
+    protected ink.suibi.vault.VaultDirectory recoveryDestination(Uri tree) {
+      return destination;
+    }
+
+    void copyFolder(String name) {
+      Uri uri =
+          Uri.parse(
+              "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2F" + name);
+      onActivityResult(
+          45,
+          Activity.RESULT_OK,
+          new Intent()
+              .setData(uri)
+              .addFlags(
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
     }
 
     void markdown(Uri uri) {
@@ -440,6 +461,8 @@ public class AppTest {
     waitFor("这里还没有随笔");
     click("返回");
     tapVisible("主题与壁纸");
+    assertTrue(get("水墨笺").isSelected());
+    tapVisible("暖杏笺");
     assertTrue(get("暖杏笺").isSelected());
     tapVisible("星河夜");
     assertTrue(get("星河夜").isSelected());
@@ -1178,6 +1201,76 @@ public class AppTest {
   }
 
   @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h640dp-normal-port-xhdpi")
+  public void compactInkTourAndWritingActions() throws Exception {
+    tapVisible("芦苇松石，轻点换景");
+    waitFor("远山与鲲，轻点换景");
+    tapVisible("远山与鲲，轻点换景");
+    waitFor("水镇炊烟，轻点换景");
+    tapVisible("打开已有随笔库");
+    assertEquals(
+        Intent.ACTION_OPEN_DOCUMENT_TREE, shadowOf(a).getNextStartedActivity().getAction());
+    createEmptySection();
+    tapVisible("分区索引");
+    tapVisible("条目");
+    tapVisible("查看来源");
+    tapVisible("返回");
+    tapVisible("写随笔");
+    type("标题（可选）", "雨后");
+    type("写下此刻的想法…", "水面又平静了。");
+    tapVisible("完成");
+    waitFor("1 篇随笔   ·   最近修改在前");
+    tapVisible("雨后");
+    tapVisible("Markdown 阅读");
+    waitFor("水面又平静了。");
+  }
+
+  @Test
+  public void readOnlyReasonAndVerifiedCopyLeaveOriginalUnchanged() throws Exception {
+    try (ink.suibi.domain.Book fixture =
+        new ink.suibi.domain.Book(
+            ink.suibi.vault.EncryptedStore.create(a.storage, TEST.toCharArray()))) {
+      fixture.section(BookTest.a, "走访");
+      fixture.save(BookTest.a, BookTest.note, "旧日记", "保留原文");
+    }
+    Files.write(file, new byte[] {0, 0, 0}, StandardOpenOption.APPEND);
+    byte[] original = Files.readAllBytes(file);
+    a.destination = new RotationTest.Fileset(Files.createTempDirectory("suibi-recovery-ui"));
+    try {
+      a.selected(false);
+      idle();
+      unlockExisting();
+      waitFor("只读  ·  第 3 条记录 · 记录未写完整");
+      assertNull(get("新建分区"));
+      tapVisible("查看原因");
+      click("选择另一个文件夹");
+      a.copyFolder("Test");
+      waitFor("请选择原库以外的文件夹");
+      click("选择另一个文件夹");
+      a.copyFolder("Copy");
+      waitFor("Documents/Copy/vault.enc");
+      type("输入原主密钥", "错误的密钥000");
+      click("创建加密副本");
+      waitFor("原主密钥不正确，未创建副本");
+      assertFalse(a.destination.exists(ink.suibi.vault.VaultDirectory.Slot.CURRENT));
+      type("输入原主密钥", TEST);
+      click("创建加密副本");
+      waitFor("副本已校验，原库未改动。请用原主密钥打开副本并核对内容。");
+      unlockExisting();
+      assertNull(get("查看原因"));
+      tapVisible("走访，1 篇随笔");
+      tapVisible("旧日记");
+      waitFor("保留原文");
+      type("写下此刻的想法…", "在副本里继续");
+      click("完成");
+      waitFor("1 篇随笔   ·   最近修改在前");
+      assertArrayEquals(original, Files.readAllBytes(file));
+    } finally {
+      a.destination.dispose();
+    }
+  }
+
+  @Test
   public void plainWritingHasASourceWithoutMarksOrSections() throws Exception {
     createEmptySection();
     click("写随笔");
@@ -1400,7 +1493,8 @@ public class AppTest {
     a.markdown(selected);
     awaitMessage("文件读取失败");
     assertFalse(
-        String.valueOf(org.robolectric.shadows.ShadowToast.getTextOfLatestToast()).contains("provider"));
+        String.valueOf(org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+            .contains("provider"));
     shadowOf(a.getContentResolver())
         .registerInputStreamSupplier(
             selected, () -> new java.io.ByteArrayInputStream(new byte[] {(byte) 0xff}));

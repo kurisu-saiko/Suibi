@@ -19,6 +19,8 @@ import ink.suibi.ui.diagram.*;
 import ink.suibi.ui.reading.IndexPage;
 import ink.suibi.vault.EncryptedStore;
 import ink.suibi.vault.Storage;
+import ink.suibi.vault.VaultDirectory;
+import ink.suibi.vault.VerifiedCopy;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
@@ -32,7 +34,7 @@ public class MainActivity extends Activity
         Appearance.Actions,
         DiagramEditor.Actions,
         DiagramLibrary.Actions {
-  private static final int NEW = 41, EXISTING = 42;
+  private static final int NEW = 41, EXISTING = 42, RECOVERY = 45;
   private static final String DIRECTORY = "directory";
   private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
   private final Handler ui = new Handler(Looper.getMainLooper());
@@ -142,6 +144,11 @@ public class MainActivity extends Activity
           photos.tile(Record.GLOBAL, paper.art, 1920, 0, true),
           new FrameLayout.LayoutParams(Ui.ALL, Ui.ALL));
       preview(paper.strength);
+    } else if (kit.inkStyle) {
+      backdrop.addView(
+          kit.art(0, InkScene.Layout.FOOT),
+          new FrameLayout.LayoutParams(Ui.ALL, kit.d(214), Gravity.BOTTOM));
+      backdrop.setAlpha(.13f);
     } else {
       backdrop.addView(
           new Landscape(this, 1, false),
@@ -263,6 +270,31 @@ public class MainActivity extends Activity
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
+    if (code == RECOVERY) {
+      if (session == null || !(editor instanceof RecoveryPage)) return;
+      if (lockedDevice()) {
+        lock();
+        return;
+      }
+      RecoveryPage page = (RecoveryPage) editor;
+      if (!page.selectionPending()) return;
+      Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
+      if (tree == null) page.selected(null, null);
+      else if (!FolderStorage.local(tree)) page.selected(null, "请选择本机内部存储中的文件夹");
+      else if (tree.toString().equals(session.path)) page.selected(null, "请选择原库以外的文件夹");
+      else {
+        try {
+          getContentResolver()
+              .takePersistableUriPermission(
+                  tree,
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+          page.selected(tree, null);
+        } catch (SecurityException e) {
+          page.selected(null, "请授予副本文件夹读写权限");
+        }
+      }
+      return;
+    }
     if (code == MarkdownImport.REQUEST) {
       if (session != null && lockedDevice()) {
         lock();
@@ -363,6 +395,70 @@ public class MainActivity extends Activity
     if (e instanceof EncryptedStore.Conflict) return "文件已发生变化，请重新打开原随笔库。";
     if (e instanceof SecurityException) return "文件夹授权失效，请重新选择原文件夹。";
     return "无法读写随笔库，请检查文件位置、可用空间和文件夹权限。";
+  }
+
+  @Override
+  public String readOnlyReason() {
+    return RecoveryPage.reason(session.store);
+  }
+
+  protected VaultDirectory recoveryDestination(Uri tree) {
+    return FolderStorage.destination(getContentResolver(), tree);
+  }
+
+  @Override
+  public void recoverCopy() {
+    if (session == null || !session.book.readOnly()) return;
+    if (session.store.verifiedRecords() == 0) {
+      kit.toast("没有可另存的完整记录，请保留原库并核对备份或版本");
+      return;
+    }
+    editor =
+        new RecoveryPage(
+            this,
+            session.store,
+            this::sections,
+            () -> {
+              try {
+                startActivityForResult(FolderStorage.picker(), RECOVERY);
+              } catch (ActivityNotFoundException | SecurityException e) {
+                ((RecoveryPage) editor).selected(null, "系统文件选择器不可用");
+              }
+            },
+            this::createCopy);
+    show(editor.view(), editor::back);
+  }
+
+  private void createCopy(Uri tree, char[] secret) {
+    LibrarySession source = session;
+    RecoveryPage page = (RecoveryPage) editor;
+    WORK.execute(
+        () -> {
+          String error = null;
+          try {
+            VerifiedCopy.create(source.store, recoveryDestination(tree), secret);
+          } catch (VerifiedCopy.Occupied | FolderStorage.AlreadyExists e) {
+            error = "目标已有随笔库或临时文件，请换一个空文件夹";
+          } catch (EncryptedStore.Locked e) {
+            error = "原主密钥不正确，未创建副本";
+          } catch (Exception e) {
+            error = "未能完成副本校验，请保留原库，检查权限和空间后另选空文件夹";
+          } finally {
+            Arrays.fill(secret, '\0');
+          }
+          String result = error;
+          ui.post(
+              () -> {
+                if (session != source || editor != page || isDestroyed()) return;
+                if (result != null) {
+                  page.failure(result);
+                  return;
+                }
+                lock();
+                pass(tree, false);
+                gate.notice("副本已校验，原库未改动。请用原主密钥打开副本并核对内容。");
+              });
+        });
   }
 
   @Override

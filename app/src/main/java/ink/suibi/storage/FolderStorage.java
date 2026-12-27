@@ -53,6 +53,12 @@ public final class FolderStorage implements Storage {
 
   public static class Missing extends IOException {}
 
+  /** Inspect a proposed copy destination without running recovery or renaming any file. */
+  public static VaultDirectory destination(ContentResolver resolver, Uri tree) {
+    if (!local(tree)) throw new SecurityException();
+    return new Directory(resolver, tree);
+  }
+
   private static Uri find(ContentResolver r, Uri tree, Slot slot) throws IOException {
     if (!local(tree)) throw new SecurityException();
     Uri children =

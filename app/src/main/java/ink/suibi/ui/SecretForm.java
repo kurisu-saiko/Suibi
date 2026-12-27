@@ -13,7 +13,7 @@ abstract class SecretForm extends Ui {
 
   final LinearLayout password(EditText input) {
     LinearLayout holder = row();
-    holder.setBackground(shape(CARD, LINE, 16));
+    holder.setBackground(shape(CARD, LINE, inkStyle ? 7 : 16));
     input.setInputType(
         InputType.TYPE_CLASS_TEXT
             | InputType.TYPE_TEXT_VARIATION_PASSWORD

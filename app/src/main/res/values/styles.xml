@@ -1,16 +1,16 @@
 <resources>
     <style name="Theme.Suibi" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:windowBackground">#FCF5E6</item>
-        <item name="android:colorBackground">#FCF5E6</item>
-        <item name="android:colorAccent">#A34322</item>
-        <item name="android:colorControlActivated">#A34322</item>
+        <item name="android:windowBackground">#F5F3ED</item>
+        <item name="android:colorBackground">#F5F3ED</item>
+        <item name="android:colorAccent">#2F6256</item>
+        <item name="android:colorControlActivated">#2F6256</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#FCF5E6</item>
-        <item name="android:navigationBarColor">#FCF5E6</item>
+        <item name="android:statusBarColor">#F5F3ED</item>
+        <item name="android:navigationBarColor">#F5F3ED</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:textColorPrimary">#392C22</item>
+        <item name="android:textColorPrimary">#141B19</item>
         <item name="android:windowNoTitle">true</item>
     </style>
 </resources>

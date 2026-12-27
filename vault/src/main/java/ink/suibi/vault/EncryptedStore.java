@@ -97,6 +97,31 @@ public final class EncryptedStore implements Store, Pictures {
   private long end;
   private volatile boolean readOnly;
   private boolean loaded;
+  private long scannedSize, verified;
+
+  public enum Problem {
+    NONE,
+    INCOMPLETE,
+    LENGTH,
+    AUTHENTICATION,
+    UNSUPPORTED,
+    INVALID
+  }
+
+  private Problem problem = Problem.NONE;
+
+  public Problem problem() {
+    return problem;
+  }
+
+  public long verifiedRecords() {
+    return verified;
+  }
+
+  private void stop(Problem reason) {
+    problem = reason;
+    readOnly = true;
+  }
 
   public static final class Locked extends IOException {}
 
@@ -205,22 +230,45 @@ public final class EncryptedStore implements Store, Pictures {
 
   @Override
   public void replay(Receiver receiver) throws IOException {
-    scan(receiver, null);
+    scan(receiver, null, -1);
   }
 
-  private void scan(Receiver receiver, EncryptedStore target) throws IOException {
+  private void replayFrame(Receiver receiver, LegacyRecords compatibility, byte[] plain, int n)
+      throws IOException {
+    if (plain.length == 0) throw new IOException("Empty record");
+    int type = plain[0] & 255;
+    if (type != LegacyRecords.FILES && type != LegacyRecords.CHUNK) compatibility.discard();
+    if (type == BINARY) {
+      indexPicture(plain, end, context(n));
+    } else if (type >= LegacyRecords.FILES && type <= LegacyRecords.CHUNK) {
+      compatibility.accept(plain, receiver);
+    } else {
+      if (type < 1 || type > IndexMarkCodec.TYPE) throw new LegacyRecords.UnknownVersion();
+      Record record = RecordCodec.decode(plain);
+      receiver.receive(record);
+      if (record.kind == Record.Kind.SECTION) compatibility.section(record.space);
+    }
+  }
+
+  private void scan(Receiver receiver, EncryptedStore target, long stopAt) throws IOException {
     if (loaded || key == null) throw new IllegalStateException();
+    LegacyRecords compatibility = new LegacyRecords();
     try (Storage.Access io = storage.open(false)) {
-      long limit = io.size();
+      scannedSize = io.size();
+      long limit = stopAt < 0 ? scannedSize : stopAt;
+      if (limit > scannedSize) throw new Conflict();
       if (limit < HEADER || !Arrays.equals(header, read(io, 0, HEADER))) throw new Conflict();
       while (end < limit) {
         if (limit - end < 4) {
-          readOnly = true;
+          stop(Problem.INCOMPLETE);
           break;
         }
         int n = ByteBuffer.wrap(read(io, end, 4)).getInt();
         if (n < OVERHEAD || n > RecordCodec.LIMIT + OVERHEAD || n > limit - end - 4) {
-          readOnly = true;
+          stop(
+              n < OVERHEAD || n > RecordCodec.LIMIT + OVERHEAD
+                  ? Problem.LENGTH
+                  : Problem.INCOMPLETE);
           break;
         }
         byte[] blob = read(io, end + 4, n);
@@ -228,24 +276,26 @@ public final class EncryptedStore implements Store, Pictures {
         try {
           plain = open(key, context(n), blob);
         } catch (GeneralSecurityException e) {
-          readOnly = true;
+          stop(Problem.AUTHENTICATION);
           break;
         }
         try {
           if (target != null) target.appendBytes(plain);
           else
             try {
-              if (plain.length > 0 && plain[0] == BINARY) indexPicture(plain, end, context(n));
-              else receiver.receive(RecordCodec.decode(plain));
-            } catch (IOException unsupported) {
-              // An authenticated future schema must never be skipped and then overwritten.
-              readOnly = true;
+              replayFrame(receiver, compatibility, plain, n);
+            } catch (LegacyRecords.UnknownVersion unsupported) {
+              stop(Problem.UNSUPPORTED);
+              break;
+            } catch (IOException invalid) {
+              stop(Problem.INVALID);
               break;
             }
         } finally {
           Arrays.fill(plain, (byte) 0);
         }
         advance(end + 4 + n, blob);
+        verified++;
       }
       loaded = true;
     }
@@ -281,12 +331,31 @@ public final class EncryptedStore implements Store, Pictures {
   }
 
   void copyInto(EncryptedStore target) throws IOException {
+    copyInto(target, -1);
+  }
+
+  private void copyInto(EncryptedStore target, long stopAt) throws IOException {
     target.replay(
         r -> {
           throw new Conflict();
         });
-    scan(null, target);
+    scan(null, target, stopAt);
     if (readOnly || end != target.end) throw new Conflict();
+  }
+
+  /** Only the exact prefix already authenticated AND accepted by the document model. */
+  void copyVerified(EncryptedStore fresh, EncryptedStore target) throws IOException {
+    if (!loaded
+        || !readOnly
+        || key == null
+        || verified == 0
+        || problem == Problem.NONE
+        || !Arrays.equals(header, fresh.header)) throw new Conflict();
+    fresh.copyInto(target, end);
+    if (fresh.end != end
+        || fresh.scannedSize != scannedSize
+        || fresh.verified != verified
+        || !Arrays.equals(lastTag, fresh.lastTag)) throw new Conflict();
   }
 
   void checkSnapshot(Storage file) throws IOException {

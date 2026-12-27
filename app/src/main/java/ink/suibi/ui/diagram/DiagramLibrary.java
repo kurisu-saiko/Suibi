@@ -97,7 +97,7 @@ public final class DiagramLibrary extends Ui {
     List<Record> items = book.diagrams(scope, trash);
     LinearLayout header = row();
     pad(header, gutter, 9);
-    header.addView(cut(headline(book.name(scope), 23), 1), lp(0, WRAP, 1));
+    header.addView(cut(headline(book.name(scope), inkStyle ? 26 : 23), 1), lp(0, WRAP, 1));
     header.addView(small("共 " + items.size() + " 张图"));
     add(root, header);
     if (items.isEmpty()) {
@@ -106,7 +106,7 @@ public final class DiagramLibrary extends Ui {
       pad(empty, gutter, 12);
       if (!trash) empty.addView(preview(example(Diagram.Model.MIND_MAP), 245, 138));
       add(empty, center(text(trash ? "没有已删除的图" : "新建第一张图", 19, INK, true)), WRAP, 18);
-      if (!trash) add(empty, center(small("时间线、人物关系、故事线索，都可以分开画。")), WRAP, 12);
+      if (!trash) add(empty, center(small("用导图梳理思路，用表格和图表记录数据。")), WRAP, 12);
       root.addView(scroll(empty), lp(ALL, 0, 1));
     } else {
       ListView list = new ListView(a);
@@ -139,7 +139,9 @@ public final class DiagramLibrary extends Ui {
               pad(card, 12, 13);
               card.addView(preview(graph, 90, 80));
               pad(body, 12, 0);
-              add(body, cut(text(item.title, 17, INK, true), 2));
+              add(
+                  body,
+                  cut(inkStyle ? headline(item.title, 20) : text(item.title, 17, INK, true), 2));
               add(body, text(summary(graph), 13, ACCENT, false), WRAP, 7);
               String date =
                   new SimpleDateFormat("yyyy.MM.dd   HH:mm", Locale.CHINA)
@@ -147,12 +149,13 @@ public final class DiagramLibrary extends Ui {
               add(body, small(date), WRAP, 6);
               card.addView(body, lp(0, WRAP, 1));
               if (trash) {
-                card.setBackground(shape(CARD, LINE, 18));
+                card.setBackground(shape(CARD, LINE, inkStyle ? 7 : 18));
                 if (!book.readOnly())
                   card.addView(link("恢复", () -> events.restoreDiagram(scope, item.id)));
               } else {
                 card.setContentDescription("打开" + kind(graph.model) + "，" + item.title);
-                action(card, CARD, LINE, 18, () -> events.openDiagram(scope, item.id));
+                action(
+                    card, CARD, LINE, inkStyle ? 7 : 18, () -> events.openDiagram(scope, item.id));
               }
               add(wrap, card, WRAP, 12);
               return wrap;

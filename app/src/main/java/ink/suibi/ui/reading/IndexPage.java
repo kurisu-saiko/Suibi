@@ -63,7 +63,7 @@ public final class IndexPage extends Ui {
     add(root, bar);
     LinearLayout head = row();
     pad(head, gutter, 5);
-    head.addView(cut(headline(book.name(scope), 23), 1), lp(0, WRAP, 1));
+    head.addView(cut(headline(book.name(scope), inkStyle ? 26 : 23), 1), lp(0, WRAP, 1));
     orderButton = link("创建顺序", this::sort);
     glyph(orderButton, "down", ACCENT, 16);
     head.addView(orderButton, lp(WRAP, 48, 0));
@@ -101,7 +101,18 @@ public final class IndexPage extends Ui {
 
   private void tab(TextView button, boolean active) {
     button.setSelected(active);
-    button.setBackground(shape(active ? SOFT : 0, 0, 13));
+    if (inkStyle) {
+      android.graphics.drawable.GradientDrawable line = shape(active ? ACCENT : 0, 0, 0);
+      android.graphics.drawable.LayerDrawable tab =
+          new android.graphics.drawable.LayerDrawable(
+              new android.graphics.drawable.Drawable[] {line});
+      tab.setLayerGravity(0, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      tab.setLayerSize(0, d(42), d(2));
+      button.setBackground(tab);
+      button.setTextSize(17);
+      button.setTypeface(displayFace());
+      button.setLetterSpacing(.12f);
+    } else button.setBackground(shape(active ? SOFT : 0, 0, 13));
     button.setTextColor(active ? ACCENT : MUTED);
   }
 
@@ -154,7 +165,12 @@ public final class IndexPage extends Ui {
     pad(line, 10, 0);
     TextView numberText = text(String.format(Locale.ROOT, "%02d", number), 13, ACCENT, true);
     line.addView(numberText, lp(39, WRAP, 0));
-    TextView title = cut(text(ChapterIndex.title(n), 16, INK, true), 2);
+    TextView title =
+        cut(
+            inkStyle
+                ? headline(ChapterIndex.title(n), 18)
+                : text(ChapterIndex.title(n), 16, INK, true),
+            2);
     line.addView(title, lp(0, WRAP, 1));
     TextView words = small(info.words + " 字");
     pad(words, 5, 0);
@@ -174,7 +190,7 @@ public final class IndexPage extends Ui {
       line.addView(arrow, lp(48, 48, 0));
     }
     line.setMinimumHeight(d(60));
-    action(line, CARD, LINE, 14, () -> jump(n, 0));
+    action(line, inkStyle ? 0 : CARD, inkStyle ? 0 : LINE, inkStyle ? 5 : 14, () -> jump(n, 0));
     return line;
   }
 
@@ -267,7 +283,8 @@ public final class IndexPage extends Ui {
 
           public View getView(int i, View ignored, ViewGroup parent) {
             LinearLayout box = column();
-            add(box, rows.get(i).create(), WRAP, 5);
+            add(box, rows.get(i).create(), WRAP, inkStyle ? 0 : 5);
+            if (inkStyle) rule(box);
             return box;
           }
         });

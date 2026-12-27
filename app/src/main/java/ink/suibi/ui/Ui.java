@@ -14,22 +14,34 @@ import android.widget.*;
 import java.util.Locale;
 
 public class Ui {
+  private static Typeface song;
+  public final boolean inkStyle;
   public final Palette palette;
   public final int PAPER, INK, ACCENT, SOFT, MUTED, HINT, LINE, CARD, ON_ACCENT, RUST;
-  public static final int TRANSPARENT=0;
+  public static final int TRANSPARENT = 0;
   public static final int ALL = -1, WRAP = -2;
   public final Activity a;
   public final int gutter = 23;
 
   public Ui(Activity activity) {
     a = activity;
-    palette=Palette.current(a);
-    PAPER=palette.paper; INK=palette.ink; ACCENT=palette.accent; SOFT=palette.soft;
-    MUTED=palette.muted; HINT=palette.hint; LINE=palette.line; CARD=palette.card;
-    ON_ACCENT=palette.onAccent; RUST=palette.danger;
+    palette = Palette.current(a);
+    inkStyle = palette == Palette.INK;
+    PAPER = palette.paper;
+    INK = palette.ink;
+    ACCENT = palette.accent;
+    SOFT = palette.soft;
+    MUTED = palette.muted;
+    HINT = palette.hint;
+    LINE = palette.line;
+    CARD = palette.card;
+    ON_ACCENT = palette.onAccent;
+    RUST = palette.danger;
   }
 
-  public static int alpha(int color,int opacity){return (color&0x00ffffff) | (opacity<<24);}
+  public static int alpha(int color, int opacity) {
+    return (color & 0x00ffffff) | (opacity << 24);
+  }
 
   public int d(float dp) {
     return Math.round(dp * a.getResources().getDisplayMetrics().density);
@@ -106,9 +118,60 @@ public class Ui {
   }
 
   public TextView headline(String title, int size) {
-    TextView t = text(title, size, INK, true);
-    t.setTypeface(Typeface.create("serif", Typeface.BOLD));
+    TextView t = text(title, size, INK, !inkStyle);
+    t.setTypeface(displayFace());
+    if (inkStyle) t.setLetterSpacing(.045f);
     return t;
+  }
+
+  public Typeface displayFace() {
+    if (!inkStyle) return Typeface.create("serif", Typeface.BOLD);
+    if (song == null) {
+      try {
+        song = Typeface.createFromAsset(a.getAssets(), "ink/song.ttf");
+      } catch (RuntimeException unavailable) {
+        song = Typeface.SERIF;
+      }
+    }
+    return song;
+  }
+
+  public TextView seal(String character) {
+    TextView mark = center(text(character, 12, 0xfffff9ea, false));
+    mark.setTypeface(displayFace());
+    mark.setBackground(shape(0xffa53f2e, 0, 3));
+    mark.setRotation(-4);
+    mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    return mark;
+  }
+
+  public View art(int index, InkScene.Layout layout) {
+    if (inkStyle) return new InkScene(a, index, layout, palette);
+    return new Landscape(a, index, layout == InkScene.Layout.TILE);
+  }
+
+  public FrameLayout banner(int plate, String title, String note, boolean interactive) {
+    FrameLayout frame = new FrameLayout(a);
+    View painting = art(plate, InkScene.Layout.BANNER);
+    if (interactive && painting instanceof InkScene) ((InkScene) painting).enableTour();
+    frame.addView(painting, new FrameLayout.LayoutParams(ALL, ALL));
+    LinearLayout copy = column(), line = row();
+    TextView heading = cut(headline(title, 28), 2);
+    line.addView(heading, lp(WRAP, WRAP, 0));
+    if (inkStyle && title.length() <= 5) {
+      LinearLayout.LayoutParams at = lp(19, 19, 0);
+      at.setMarginStart(d(9));
+      line.addView(seal("记"), at);
+    }
+    add(copy, line);
+    if (!note.isEmpty()) add(copy, small(note), WRAP, 8);
+    copy.setPadding(d(4), d(10), d(16), d(14));
+    FrameLayout.LayoutParams data =
+        new FrameLayout.LayoutParams(ALL, WRAP, Gravity.CENTER_VERTICAL);
+    data.rightMargin = d(55);
+    frame.addView(copy, data);
+    frame.setMinimumHeight(d(126));
+    return frame;
   }
 
   public TextView cut(TextView t, int max) {
@@ -164,7 +227,8 @@ public class Ui {
       v.setText(line);
       v.setContentDescription(s);
     }
-    action(v, primary ? ACCENT : CARD, primary ? 0 : LINE, 17, run);
+    action(v, primary ? ACCENT : CARD, primary ? 0 : LINE, inkStyle ? 8 : 17, run);
+    if (inkStyle) v.setLetterSpacing(.08f);
     return v;
   }
 
@@ -189,9 +253,9 @@ public class Ui {
   public LinearLayout bar(String label, Runnable back) {
     LinearLayout bar = row();
     pad(bar, 9, 5);
-    bar.setBackgroundColor(alpha(PAPER,236));
+    bar.setBackgroundColor(alpha(PAPER, 236));
     if (back != null) bar.addView(icon("back", "返回", INK, back), lp(48, 48, 0));
-    TextView head = cut(text(label, 17, INK, true), 1);
+    TextView head = cut(inkStyle ? headline(label, 18) : text(label, 17, INK, true), 1);
     if (back == null) head.setPadding(d(13), 0, 0, 0);
     bar.addView(head, lp(0, WRAP, 1));
     return bar;
@@ -205,8 +269,8 @@ public class Ui {
     EditText edit = new EditText(a);
     edit.setBackground(null);
     edit.setTextColor(INK);
-    edit.setHighlightColor(alpha(ACCENT,75));
-    if(Build.VERSION.SDK_INT>=29 && edit.getTextCursorDrawable()!=null)
+    edit.setHighlightColor(alpha(ACCENT, 75));
+    if (Build.VERSION.SDK_INT >= 29 && edit.getTextCursorDrawable() != null)
       edit.getTextCursorDrawable().mutate().setTint(ACCENT);
     edit.setHintTextColor(HINT);
     edit.setTextSize(16);
@@ -229,9 +293,11 @@ public class Ui {
   }
 
   /** Protect text over a bright or dark user photo without tinting the controls. */
-  public void protectHeader(LinearLayout page){
-    GradientDrawable wash=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-      new int[]{alpha(PAPER,224),alpha(PAPER,172),alpha(PAPER,0),alpha(PAPER,0)});
+  public void protectHeader(LinearLayout page) {
+    GradientDrawable wash =
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {alpha(PAPER, 224), alpha(PAPER, 172), alpha(PAPER, 0), alpha(PAPER, 0)});
     page.setBackground(wash);
   }
 

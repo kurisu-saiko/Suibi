@@ -85,9 +85,24 @@ public final class ReadingPage extends Ui {
     rule(page);
     LinearLayout paper = column();
     paper.setPadding(d(gutter), d(20), d(gutter), d(80));
-    if (!note.title.trim().isEmpty()) add(paper, headline(note.title.trim(), 26), WRAP, 6);
+    if (!note.title.trim().isEmpty())
+      add(paper, headline(note.title.trim(), inkStyle ? 29 : 26), WRAP, 6);
+    if (inkStyle) {
+      TextView dateline =
+          small(
+              new java.text.SimpleDateFormat("yyyy 年 M 月 d 日", Locale.CHINA)
+                  .format(new Date(note.modified)));
+      dateline.setLetterSpacing(.05f);
+      add(paper, dateline, WRAP, 12);
+      gap(paper, 17);
+      rule(paper);
+    }
     if (reading.summary.plain) add(paper, small("当前按原文阅读"), WRAP, 10);
     TextView content = text("", 18, INK, false);
+    if (inkStyle) {
+      content.setTypeface(displayFace());
+      content.setLetterSpacing(.025f);
+    }
     content.setLineSpacing(d(7), 1.11f);
     content.setSaveEnabled(false);
     content.setContentDescription(null);
@@ -109,6 +124,7 @@ public final class ReadingPage extends Ui {
     }
     content.setText(body);
     add(paper, content, WRAP, 19);
+    if (inkStyle) add(paper, art(2, InkScene.Layout.FOOT), 118, 30);
     ScrollView scroll = scroll(paper);
     page.addView(scroll, lp(ALL, 0, 1));
     if (offset > 0 && offset < reading.text.length()) {

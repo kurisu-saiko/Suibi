@@ -40,9 +40,28 @@ public final class Book implements AutoCloseable {
     this.store = store;
     try {
       store.replay(
-          r -> {
-            check(r);
-            apply(r);
+          new Store.Receiver() {
+            public void receive(Record r) throws IOException {
+              check(r);
+              apply(r);
+            }
+
+            public void receiveGroup(List<Record> changes) throws IOException {
+              if (changes.isEmpty()) throw new IOException("Empty group");
+              java.util.Set<UUID> ids = new java.util.HashSet<>();
+              UUID scope = changes.get(0).space;
+              for (Record r : changes) {
+                check(r);
+                Record previous = documents.get(r.id);
+                if (r.id == null
+                    || r.deleted
+                    || !r.space.equals(scope)
+                    || !ids.add(r.id)
+                    || (previous != null && previous.deleted))
+                  throw new IOException("Inconsistent group");
+              }
+              for (Record r : changes) apply(r);
+            }
           });
     } catch (IOException | RuntimeException e) {
       close();

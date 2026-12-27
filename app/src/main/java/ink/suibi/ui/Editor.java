@@ -1,7 +1,6 @@
 package ink.suibi.ui;
 
 import android.app.Activity;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.*;
@@ -110,7 +109,7 @@ public final class Editor extends Ui implements EditingPage {
     add(root, problem);
     LinearLayout page = column();
     pad(page, gutter, 10);
-    page.setBackgroundColor(alpha(PAPER, 124));
+    page.setBackgroundColor(inkStyle ? PAPER : alpha(PAPER, 124));
     LinearLayout meta = row();
     String stamp =
         new SimpleDateFormat("yyyy 年 M 月 d 日   HH:mm", Locale.CHINA)
@@ -120,13 +119,14 @@ public final class Editor extends Ui implements EditingPage {
     meta.addView(count);
     add(page, meta, WRAP, 9);
     title = field("标题（可选）", false);
-    title.setTextSize(25);
-    title.setTypeface(Typeface.create("serif", Typeface.BOLD));
+    title.setTextSize(inkStyle ? 27 : 25);
+    title.setTypeface(displayFace());
+    if (inkStyle) title.setLetterSpacing(.035f);
     title.setImeOptions(title.getImeOptions() | EditorInfo.IME_ACTION_NEXT);
     body = field("写下此刻的想法…", true);
     body.setTextSize(18);
     body.setGravity(Gravity.TOP | Gravity.START);
-    body.setLineSpacing(d(8), 1.08f);
+    body.setLineSpacing(d(inkStyle ? 9 : 8), 1.08f);
     body.setMinHeight(d(300));
     body.setPadding(0, d(19), 0, d(60));
     body.setHorizontallyScrolling(false);
@@ -142,21 +142,26 @@ public final class Editor extends Ui implements EditingPage {
     {
       rule(root);
       LinearLayout tools = row();
-      tools.setBackgroundColor(alpha(PAPER, 242));
-      pad(tools, 14, 1);
+      tools.setBackgroundColor(inkStyle ? CARD : alpha(PAPER, 242));
+      pad(tools, 10, inkStyle ? 4 : 1);
       TextView insert = link("插入图片", this::insert);
       glyph(insert, "image", ACCENT, 20);
-      if (!readOnly) tools.addView(insert, lp(WRAP, 48, 0));
+      if (!readOnly) tools.addView(insert, inkStyle ? lp(0, 48, 1.38f) : lp(WRAP, 48, 0));
       if (!readOnly) {
         TextView mark = link("标记", this::mark);
         mark.setContentDescription("标记索引");
-        tools.addView(mark, lp(WRAP, 48, 0));
+        if (inkStyle) glyph(mark, "pen", ACCENT, 18);
+        tools.addView(mark, inkStyle ? lp(0, 48, 1) : lp(WRAP, 48, 0));
       }
       TextView read = link("阅读", () -> readAt(0, false));
       glyph(read, "book", ACCENT, 19);
+      if (inkStyle) {
+        pad(read, 2, 0);
+        pad(insert, 2, 0);
+      }
       read.setContentDescription("Markdown 阅读");
-      tools.addView(read, lp(WRAP, 48, 0));
-      tools.addView(new Space(a), lp(0, 1, 1));
+      tools.addView(read, inkStyle ? lp(0, 48, 1) : lp(WRAP, 48, 0));
+      if (!inkStyle) tools.addView(new Space(a), lp(0, 1, 1));
       if (!readOnly) tools.addView(icon("down", "收起键盘", MUTED, this::hideIme), lp(48, 48, 0));
       add(root, tools);
     }
