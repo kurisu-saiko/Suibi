@@ -31,7 +31,7 @@ public final class IndexPage extends Ui {
   private final LinearLayout root;
   private final TextView entriesButton, sourcesButton;
   private final EntryBrowser entries;
-  private boolean sources;
+  private boolean sources = true;
   private Order order = Order.CREATED;
   private final Set<UUID> expanded = new HashSet<>();
   private boolean choosing;
@@ -42,7 +42,7 @@ public final class IndexPage extends Ui {
       Book book,
       ChapterIndex index,
       IndexReader content,
-      Consumer<Entry> locate,
+      Consumer<Entry.Ref> locate,
       UUID scope,
       Runnable back,
       BiConsumer<Record, Integer> open) {
@@ -75,11 +75,11 @@ public final class IndexPage extends Ui {
     pad(switcher, 15, 3);
     entriesButton = center(link("条目", () -> select(false)));
     sourcesButton = center(link("来源", () -> select(true)));
-    switcher.addView(entriesButton, lp(0, 46, 1));
     switcher.addView(sourcesButton, lp(0, 46, 1));
+    switcher.addView(entriesButton, lp(0, 46, 1));
     add(root, switcher);
     rule(root);
-    entries = new EntryBrowser(a, scope, content, locate);
+    entries = new EntryBrowser(a, scope, content, locate, () -> select(true), book.readOnly());
     root.addView(entries.root, lp(ALL, 0, 1));
     list = new ListView(a);
     list.setDivider(null);
@@ -94,6 +94,7 @@ public final class IndexPage extends Ui {
 
   private void select(boolean source) {
     if (sources) remember();
+    else entries.remember();
     sources = source;
     view();
   }

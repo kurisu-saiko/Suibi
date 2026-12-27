@@ -34,6 +34,57 @@ public final class IndexForm extends Ui {
     return field;
   }
 
+  /** Keep the stored type even if a future or imported mark isn't one of the suggested types. */
+  private final class KindPicker {
+    final LinearLayout choices = column();
+    final TextView toggle;
+    final List<TextView> chips = new ArrayList<>();
+    String value;
+
+    KindPicker(LinearLayout box, String initial) {
+      value = initial;
+      toggle = link("", () -> show(choices.getVisibility() != View.VISIBLE));
+      toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+      add(box, toggle, 48, 8);
+      add(box, choices);
+      show(false);
+    }
+
+    private void show(boolean expanded) {
+      if (expanded && chips.isEmpty()) buildChoices();
+      choices.setVisibility(expanded ? View.VISIBLE : View.GONE);
+      toggle.setText("类型  ·  " + value);
+      toggle.setContentDescription((expanded ? "收起类型，" : "展开类型，") + value);
+      glyph(toggle, expanded ? "down" : "arrow", ACCENT, 16);
+      if (expanded)
+        for (TextView chip : chips) {
+          boolean active = value.contentEquals(chip.getText());
+          chip.setSelected(active);
+          chip.setTextColor(active ? ON_ACCENT : ACCENT);
+          chip.setBackground(shape(active ? ACCENT : 0, 0, 12));
+        }
+    }
+
+    private void buildChoices() {
+      for (int i = 0; i < Names.KINDS.size(); i += 3) {
+        LinearLayout line = row();
+        for (int j = i; j < Math.min(i + 3, Names.KINDS.size()); j++) {
+          String name = Names.KINDS.get(j);
+          TextView chip =
+              link(
+                  name,
+                  () -> {
+                    value = name;
+                    show(false);
+                  });
+          chips.add(chip);
+          line.addView(chip, lp(0, 48, 1));
+        }
+        add(choices, line, WRAP, 2);
+      }
+    }
+  }
+
   public void edit(
       IndexMark previous,
       Target type,
@@ -57,35 +108,7 @@ public final class IndexForm extends Ui {
     add(box, headline(column ? "设置索引列" : previous == null ? "添加索引" : "编辑索引", 20));
     add(box, cut(small(context), 3), WRAP, 10);
     if (column) add(box, small("用本列作为每行的名称，替换之前的索引列。单行标记优先。"), WRAP, 6);
-    String[] kind = {previous == null ? "其他" : previous.kind};
-    List<TextView> kinds = new ArrayList<>();
-    Runnable refresh =
-        () -> {
-          for (TextView t : kinds) {
-            boolean active = t.getText().toString().equals(kind[0]);
-            t.setSelected(active);
-            t.setTextColor(active ? ON_ACCENT : ACCENT);
-            t.setBackground(shape(active ? ACCENT : 0, 0, 12));
-          }
-        };
-    for (int i = 0; i < Names.KINDS.size(); i += 3) {
-      LinearLayout line = row();
-      for (int j = i; j < Math.min(i + 3, Names.KINDS.size()); j++) {
-        String value = Names.KINDS.get(j);
-        TextView chip =
-            center(
-                link(
-                    value,
-                    () -> {
-                      kind[0] = value;
-                      refresh.run();
-                    }));
-        kinds.add(chip);
-        line.addView(chip, lp(0, 46, 1));
-      }
-      add(box, line, WRAP, i == 0 ? 10 : 2);
-    }
-    refresh.run();
+    KindPicker kind = new KindPicker(box, previous == null ? "其他" : previous.kind);
     EditText name = column ? null : input(box, "索引名称", previous == null ? "" : previous.name);
     if (!column && type != Target.TEXT) add(box, small("名称留空时，跟随原内容更新。"), WRAP, 5);
     EditText aliases =
@@ -121,7 +144,7 @@ public final class IndexForm extends Ui {
                       target,
                       start,
                       end,
-                      kind[0],
+                      kind.value,
                       title,
                       column ? "" : aliases.getText().toString());
               dismiss();

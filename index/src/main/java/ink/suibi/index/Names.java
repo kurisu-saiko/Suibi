@@ -1,5 +1,6 @@
 package ink.suibi.index;
 
+import ink.suibi.index.Entry.KindSource;
 import java.util.*;
 
 /** Only explicit labels and document conventions determine a topic. Never guess from the prose. */
@@ -29,7 +30,18 @@ public final class Names {
     return fallback;
   }
 
-  static String[] split(String value, String fallback) {
+  static final class Label {
+    final String kind, name;
+    final KindSource source;
+
+    Label(String kind, String name, KindSource source) {
+      this.kind = kind;
+      this.name = name;
+      this.source = source;
+    }
+  }
+
+  static Label split(String value, String fallback) {
     String v = value.trim();
     if (v.startsWith("【") || v.startsWith("[")) v = v.substring(1);
     int cut = -1;
@@ -45,10 +57,10 @@ public final class Names {
         int end = label.indexOf('】');
         if (end < 0) end = label.indexOf(']');
         if (end > 0) label = label.substring(0, end);
-        if (!label.isEmpty()) return new String[] {category, label};
+        if (!label.isEmpty()) return new Label(category, label, KindSource.PREFIX);
       }
     }
-    return new String[] {fallback, value.trim()};
+    return new Label(fallback, value.trim(), KindSource.STRUCTURE);
   }
 
   static List<String> aliases(String... lists) {
@@ -63,9 +75,10 @@ public final class Names {
   static final class Columns {
     int name = -1, serial = -1, aliases = -1, kind = -1;
     final String category;
+    final KindSource kindSource;
 
     Columns(List<String> headers, String title, int explicit) {
-      String inferred = type(title, "表格行");
+      String inferred = type(title, null);
       int best = 0;
       for (int i = 0; i < headers.size(); i++) {
         String h = ContentIndex.key(headers.get(i));
@@ -95,7 +108,14 @@ public final class Names {
       }
       if (explicit >= 0) name = explicit;
       if (name < 0) name = 0;
-      category = inferred.equals("表格行") ? type(headers.get(name), inferred) : inferred;
+      if (inferred != null) {
+        category = inferred;
+        kindSource = KindSource.DOCUMENT_TITLE;
+      } else {
+        String header = type(headers.get(name), null);
+        category = header == null ? "表格行" : header;
+        kindSource = header == null ? KindSource.STRUCTURE : KindSource.NAME_HEADER;
+      }
     }
   }
 }

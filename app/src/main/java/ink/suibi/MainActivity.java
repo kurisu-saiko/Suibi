@@ -405,7 +405,7 @@ public class MainActivity extends Activity
             this,
             session.book,
             session.chapters,
-            session.index,
+            session.index(),
             this::locate,
             scope,
             () -> list(scope, false),
@@ -417,16 +417,16 @@ public class MainActivity extends Activity
     show(directory.view(), directory::back);
   }
 
-  private void locate(Entry request) {
-    if (directory == null || !directory.scope.equals(request.ref.scope)) return;
-    Entry entry = session.index.describe(directory.scope, request.ref);
-    if (entry == null) {
+  private void locate(Entry.Ref ref) {
+    if (session == null || directory == null) return;
+    LibrarySession.Target target = session.resolve(directory.scope, ref);
+    if (target == null) {
       showIndex();
+      kit.toast("内容已变化，请重新选择条目");
       return;
     }
-    Record live = session.book.get(directory.scope, entry.ref.document);
-    if (live == null || live.deleted) return;
-    writePage(live.space, live, false);
+    Entry entry = target.entry;
+    writePage(directory.scope, target.document, false);
     if (editor instanceof DiagramEditor) ((DiagramEditor) editor).locate(entry);
     else if (entry.ref.part == Entry.Part.PASSAGE) ((Editor) editor).locate(entry.start, entry.end);
     else ((Editor) editor).readAt(entry.start, true);
@@ -435,13 +435,18 @@ public class MainActivity extends Activity
   private void readFromIndex(Record note, int offset) {
     if (directory == null || !directory.scope.equals(note.space)) return;
     Record live = session.book.get(note.space, note.id);
-    if (live == null || live.deleted) return;
+    if (live == null || live.deleted || live != note) {
+      showIndex();
+      kit.toast("内容已变化，请重新选择来源");
+      return;
+    }
     writePage(note.space, live, false);
     if (editor instanceof Editor) ((Editor) editor).readAt(offset, true);
   }
 
   private void importMarkdown(Uri uri, UUID scope) {
     if (session.book.readOnly()) return;
+    LibrarySession current = session;
     progress.setVisibility(View.VISIBLE);
     Record[] imported = {null};
     String[] reason = {"未能保存文件，请检查权限和存储空间"};
@@ -450,10 +455,10 @@ public class MainActivity extends Activity
           try {
             imported[0] = MarkdownImport.read(getContentResolver(), uri, scope);
           } catch (IOException e) {
-            reason[0] = e instanceof java.io.FileNotFoundException ? "无法读取本机文件" : e.getMessage();
+            reason[0] = e.getMessage();
             throw e;
           }
-          book.put(imported[0]);
+          imported[0] = current.addChapter(imported[0]);
         },
         () -> {
           progress.setVisibility(View.GONE);

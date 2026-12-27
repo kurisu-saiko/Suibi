@@ -14,20 +14,31 @@ import java.util.function.Consumer;
 final class EntryBrowser extends Ui {
   private final UUID scope;
   private final IndexReader index;
-  private final Consumer<Entry> locate;
+  private final Consumer<Ref> locate;
+  private final Runnable showSources;
+  private final boolean readOnly;
   private final ListView list;
   private final HorizontalScrollView filters;
   private final FrameLayout body;
   private final Deque<Ref> trail = new ArrayDeque<>();
   private String kind;
+  private boolean showInferred;
   private int position, top;
   final LinearLayout root;
 
-  EntryBrowser(Activity activity, UUID scope, IndexReader index, Consumer<Entry> locate) {
+  EntryBrowser(
+      Activity activity,
+      UUID scope,
+      IndexReader index,
+      Consumer<Ref> locate,
+      Runnable showSources,
+      boolean readOnly) {
     super(activity);
     this.scope = scope;
     this.index = index;
     this.locate = locate;
+    this.showSources = showSources;
+    this.readOnly = readOnly;
     root = column();
     filters = new HorizontalScrollView(a);
     filters.setHorizontalScrollBarEnabled(false);
@@ -41,7 +52,8 @@ final class EntryBrowser extends Ui {
     body.addView(list);
   }
 
-  private void remember() {
+  void remember() {
+    if (list.getVisibility() != View.VISIBLE) return;
     position = list.getFirstVisiblePosition();
     top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
   }
@@ -70,17 +82,39 @@ final class EntryBrowser extends Ui {
     trail.clear();
     List<Entry> all = new ArrayList<>();
     Map<String, Integer> counts = new LinkedHashMap<>();
+    Set<String> visibleKinds = new LinkedHashSet<>();
     for (Entry e : index.entries(scope, null))
       if (e.ref.part != Part.DOCUMENT) {
         all.add(e);
         counts.put(e.kind, counts.getOrDefault(e.kind, 0) + 1);
+        if (!EntryLabels.inferred(e)) visibleKinds.add(e.kind);
       }
     if (!counts.containsKey(kind)) kind = null;
+    if (kind != null && !visibleKinds.contains(kind)) showInferred = true;
     LinearLayout row = row();
     pad(row, 14, 4);
     category(row, null, all.size());
-    for (Map.Entry<String, Integer> group : counts.entrySet())
-      category(row, group.getKey(), group.getValue());
+    for (String name : visibleKinds) category(row, name, counts.get(name));
+    // Hide types based only on a document title or header until explicitly requested.
+    if (visibleKinds.size() < counts.size()) {
+      TextView more =
+          link(
+              showInferred ? "收起推断类型" : "推断类型",
+              () -> {
+                remember();
+                showInferred = !showInferred;
+                if (!showInferred && kind != null && !visibleKinds.contains(kind)) {
+                  kind = null;
+                  position = top = 0;
+                }
+                refresh();
+              });
+      glyph(more, showInferred ? "down" : "arrow", ACCENT, 16);
+      row.addView(more, lp(WRAP, 44, 0));
+      if (showInferred)
+        for (String name : counts.keySet())
+          if (!visibleKinds.contains(name)) category(row, name, counts.get(name));
+    }
     filters.removeAllViews();
     filters.addView(row);
     if (kind != null) all.removeIf(e -> !e.kind.equals(kind));
@@ -90,9 +124,13 @@ final class EntryBrowser extends Ui {
     if (all.isEmpty()) {
       LinearLayout empty = column();
       pad(empty, gutter, 24);
-      add(empty, headline("从一行或一句开始", 20));
-      add(empty, small("在表格中填上姓名、编号、别名，或选中列名设置索引列。导图节点、连线和 Markdown 小节也会自动收录。"), WRAP, 13);
-      add(empty, small("在随笔中选中文字，点「标记」，就能把一段内容记作角色、道具、时间点、线索、主线或伏笔。"), WRAP, 13);
+      add(empty, headline("还没有条目", 20));
+      add(empty, small("已保存的随笔和图谱都在「来源」里。"), WRAP, 10);
+      add(empty, small("小节、表格行、图表数据、节点和连线会自动收录。"), WRAP, 10);
+      if (!readOnly) add(empty, small("想记住一句话？在随笔中选中文字，点「标记」并为它命名。"), WRAP, 10);
+      add(empty, button("查看来源", null, false, showSources), WRAP, 18);
+      list.setAdapter(null);
+      position = top = 0;
       list.setVisibility(View.GONE);
       body.addView(scroll(empty));
       return;
@@ -117,12 +155,13 @@ final class EntryBrowser extends Ui {
             pad(card, 14, 12);
             TextView title = cut(text(e.name, 17, INK, true), 1);
             line.addView(title, lp(0, WRAP, 1));
-            TextView category = text(e.kind, 13, ACCENT, true);
+            TextView category = text(EntryLabels.label(e), 13, ACCENT, true);
             pad(category, 6, 0);
             line.addView(category, lp(WRAP, WRAP, 0));
             add(card, line);
             add(card, cut(small(location(e)), 2), WRAP, 6);
-            card.setContentDescription("查看索引，" + e.name + "，" + location(e));
+            card.setContentDescription(
+                "查看索引，" + e.name + "，" + EntryLabels.label(e) + "，" + location(e));
             action(
                 card,
                 CARD,
@@ -170,11 +209,13 @@ final class EntryBrowser extends Ui {
     LinearLayout page = column();
     pad(page, gutter, 14);
     LinearLayout controls = row();
-    controls.addView(text(e.kind + (e.manual ? "  ·  已标记" : ""), 14, ACCENT, true), lp(0, WRAP, 1));
-    controls.addView(link("定位原文", () -> locate.accept(e)), lp(WRAP, 48, 0));
+    controls.addView(text(EntryLabels.label(e), 14, ACCENT, true), lp(0, WRAP, 1));
+    controls.addView(link("定位原文", () -> locate.accept(ref)), lp(WRAP, 48, 0));
     add(page, controls);
     add(page, headline(e.name, 23));
     add(page, small(location(e)), WRAP, 7);
+    String explanation = EntryLabels.explanation(e);
+    if (!explanation.isEmpty()) add(page, small(explanation), WRAP, 7);
     if (!e.aliases.isEmpty()) add(page, small("别名  " + String.join("、", e.aliases)), WRAP, 7);
     gap(page, 15);
     rule(page);

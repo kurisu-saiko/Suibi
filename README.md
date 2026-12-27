@@ -1,14 +1,14 @@
 # 随笔 · Suibi
 
-**测试版 v1.3.0-beta.2**　当前版本和此前版本均为测试版，项目尚未发布正式版。
+**本地测试版 v1.3.0-beta.3**　项目尚未发布正式版。
 
 一款完全离线的 Android 随笔应用。用一把主密钥打开本机随笔库，按分区整理图文随笔、思维导图、数据图表和表格。
 
-**[下载 v1.3.0-beta.2 签名 APK](https://github.com/kurisu-saiko/Suibi/releases/download/v1.3.0-beta.2/Suibi-1.3.0-beta.2.apk)**　·　[测试版说明](https://github.com/kurisu-saiko/Suibi/releases/tag/v1.3.0-beta.2)　·　[使用说明](docs/使用说明.md)　·　[索引接口](docs/索引接口.md)　·　[数据格式](docs/数据格式.md)　·　[验证记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)
+[使用说明](docs/使用说明.md)　·　[采访通讯录示例](docs/采访通讯录.md)　·　[索引接口](docs/索引接口.md)　·　[数据格式](docs/数据格式.md)　·　[验证记录](docs/验证记录.md)　·　[MIT 许可](LICENSE)　·　[上一个公开测试版 beta.2](https://github.com/kurisu-saiko/Suibi/releases/tag/v1.3.0-beta.2)
 
 ## 快速开始
 
-1. 在 Android 8.0 或更高版本的手机上打开 `Suibi-1.3.0-beta.2.apk`。已安装同签名旧测试版的用户可以直接覆盖安装，无需卸载或清除数据。
+1. 在 Android 8.0 或更高版本的手机上打开 `Suibi-1.3.0-beta.3.apk`。使用原版 beta.2 的用户可选「更新」。若使用过未发布的附件或游戏试验版，先阅读[兼容说明](docs/使用说明.md#从旧测试版升级)。
 2. 首次使用时创建随笔库。建议选择手机内部存储的独立文件夹，例如 `Documents/Suibi`。
 3. 设置并确认主密钥。创建分区，点「写随笔」。标题可留空，编辑器会自动保存。
 4. 进入分区后点「图谱」→「新建图」。填写图名，选「图表」→「表格」，点「创建并打开」。也可以创建思维导图、柱状图、折线图或饼图。
@@ -19,10 +19,10 @@
 
 ## 分区内容索引
 
-进入分区后点「索引」→「条目」。可按类型查看角色、道具、时间点、线索、主线、伏笔等内容。点开条目会显示原始编号、当前位置和具体字段，点「定位原文」回到原处。
+进入分区后点「索引」，默认显示「来源」。写完一篇没有标题和标记的随笔，也能在这里找到。想看小节、选段、表格行或图上对象时切到「条目」。点开详情后可以「定位原文」。
 
-- 人设表可以用「编号、姓名、别名、外貌」做表头。每行有自己的引用，移动原生行后仍能找到同一角色。点列名可指定「索引列」。
-- 在正文选中文字，点「标记」填写类型、名称和别名。表格行、节点、连线也可以手动标记。标记与原文一起加密。
+- 可在「索引」点「导入 MD」试用独立的[采访通讯录](docs/采访通讯录.md)。两条同名的林夕均显示为「表格行」，点编号 0081 查看摄影分工。「【线索】旧照片」保留作者写下的分类。
+- 在正文选中文字，点「标记」，填写名称即可保存。别名可选，点「类型」可展开九个选项。表格行、节点、连线也可以手动标记。标记与原文一起加密。
 - 自动收录 Markdown 表格行和小节、原生表格行、图表数据、导图节点和连线。试用时可导入[渡口索引示例](docs/渡口索引示例.md)。两位同名的林夕各有独立的编号和身份。
 - [IndexReader](docs/索引接口.md) 支持精确匹配、按编号或当前行号定位、按引用提取单条内容。1.3 未加入游戏或 AI。
 
@@ -76,16 +76,16 @@
 ./gradlew :app:testDebugUnitTest
 ```
 
-发布包解析测试需要额外传入 APK 的绝对路径，例如运行 `./gradlew :app:testDebugUnitTest -Dsuibi.test.apk=/path/to/Suibi-1.3.0-beta.2.apk`。没有指定文件时跳过此项。
+发布包解析测试需要额外传入 APK 的绝对路径，例如运行 `./gradlew :app:testDebugUnitTest -Dsuibi.test.apk=/path/to/Suibi-1.3.0-beta.3.apk`。没有指定文件时跳过此项。
 
-v1.3.0-beta.2 的测试 APK 由 Linux ARM64 构建脚本生成。将 Java 17、aapt2、zipalign、python3、curl、sha256sum 放入 PATH，设置 ANDROID_JAR、BC_JAR、R8_JAR 和 APKSIGNER_JAR。资源工具如果不支持平台 35 的资源表，可用 RES_JAR 指向平台 34 的 android.jar。
+v1.3.0-beta.3 的测试 APK 由 Linux ARM64 构建脚本生成。将 Java 17、aapt2、zipalign、python3、curl、sha256sum 放入 PATH，设置 ANDROID_JAR、BC_JAR、R8_JAR 和 APKSIGNER_JAR。资源工具如果不支持平台 35 的资源表，可用 RES_JAR 指向平台 34 的 android.jar。
 
 ```sh
 ./tools/test.sh
 ./tools/package.sh
 ```
 
-命令行构建首次运行由 `tools/markdown.sh` 获取并校验 CommonMark 0.24.0 及表格和删除线扩展。产物在 `build/release/Suibi-1.3.0-beta.2.apk`。tools/package.sh 默认在本机用户目录下的 .local/share/suibi-signing 生成或复用签名密钥，可指定 KEY_DIR。签名私钥和密码均未打入源码包。该密钥只用于签发 APK，和用户的随笔主密钥完全独立。覆盖安装需要相同签名，重新生成签名的自编译版本不能直接覆盖已安装的发布版。
+命令行构建首次运行由 `tools/markdown.sh` 获取并校验 CommonMark 0.24.0 及表格和删除线扩展。产物在 `build/release/Suibi-1.3.0-beta.3.apk`。tools/package.sh 默认在本机用户目录下的 .local/share/suibi-signing 生成或复用签名密钥，可指定 KEY_DIR。签名私钥和密码均未打入源码包。该密钥只用于签发 APK，和用户的随笔主密钥完全独立。覆盖安装需要相同签名，重新生成签名的自编译版本不能直接覆盖已安装的发布版。
 
 本版已验证 Linux 脚本构建路径。Android Studio 的 Gradle 构建路径尚未单独验证。
 

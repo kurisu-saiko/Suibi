@@ -3,6 +3,7 @@ package ink.suibi.index;
 import ink.suibi.domain.*;
 import ink.suibi.domain.Record;
 import ink.suibi.index.Entry.*;
+import ink.suibi.index.Names.Label;
 import ink.suibi.text.Reading;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -42,51 +43,38 @@ final class Extractor {
         : UUID.nameUUIDFromBytes((fingerprint + "/" + n).getBytes(StandardCharsets.UTF_8));
   }
 
-  private Entry entry(
-      Part part,
-      UUID id,
-      String kind,
-      String name,
-      String serial,
-      String aliases,
-      int n,
-      int start,
-      int end,
-      IndexMark m) {
-    return entry(part, id, kind, name, serial, aliases, n, start, end, m, 0);
+  private Entry entry(Part part, UUID id, Label label, int n, int start, int end, IndexMark m) {
+    return entry(part, id, label, n, start, end, m, "", "", 0);
   }
 
   private Entry entry(
       Part part,
       UUID id,
-      String kind,
-      String name,
-      String serial,
-      String aliases,
+      Label label,
       int n,
       int start,
       int end,
       IndexMark m,
+      String serial,
+      String aliases,
       int table) {
+    String name = label.name;
     List<String> extra = Names.aliases(aliases, m == null ? "" : m.aliases);
-    if (m != null) {
-      kind = m.kind;
-      if (!m.name.isEmpty() && !name.equals(m.name)) {
-        if (!name.isEmpty() && !extra.contains(name)) extra.add(name);
-        name = m.name;
-      }
+    if (m != null && !m.name.isEmpty() && !name.equals(m.name)) {
+      if (!name.isEmpty() && !extra.contains(name)) extra.add(name);
+      name = m.name;
     }
     return new Entry(
         ref(part, id),
         source,
-        kind,
+        m == null ? label.kind : m.kind,
         name,
         serial,
         extra,
         n,
         start,
         end,
-        m != null || (part == Part.ROW && column != null),
+        m == null ? label.source : KindSource.MARK,
         table);
   }
 
@@ -108,10 +96,7 @@ final class Extractor {
         entry(
             Part.DOCUMENT,
             doc.id,
-            note ? "章节" : "图谱",
-            source,
-            "",
-            "",
+            new Label(note ? "章节" : "图谱", source, KindSource.STRUCTURE),
             0,
             0,
             doc.body.length(),
@@ -125,7 +110,9 @@ final class Extractor {
 
   private void note(Reading reading) {
     for (IndexMark m : doc.marks) {
-      Entry e = entry(Part.PASSAGE, m.id, m.kind, m.name, "", "", 0, m.start, m.end, m);
+      Entry e =
+          entry(
+              Part.PASSAGE, m.id, new Label(m.kind, m.name, KindSource.MARK), 0, m.start, m.end, m);
       passage(e, doc.body, m.start, m.end);
     }
     List<Reading.Heading> headings = reading.summary.headings;
@@ -139,15 +126,11 @@ final class Extractor {
     }
     for (int i = 0; i < headings.size(); i++) {
       Reading.Heading h = headings.get(i);
-      String[] key = Names.split(h.title, "小节");
       Entry e =
           entry(
               Part.SECTION,
               derived(Part.SECTION, text.substring(h.offset, ends[i]).trim()),
-              key[0],
-              key[1],
-              "",
-              "",
+              Names.split(h.title, "小节"),
               i + 1,
               h.offset,
               ends[i],
@@ -238,20 +221,26 @@ final class Extractor {
       }
     IndexMark m = labels.get(id);
     if (nativeName.isEmpty() && (m == null || m.name.isEmpty())) return;
-    String kind = column == null ? Names.category(cell(get, cols.kind)) : column.kind;
-    if (kind == null) kind = cols.category;
+    Label label;
+    if (column != null) label = new Label(column.kind, nativeName, KindSource.INDEX_COLUMN);
+    else {
+      String type = Names.category(cell(get, cols.kind));
+      label =
+          type == null
+              ? new Label(cols.category, nativeName, cols.kindSource)
+              : new Label(type, nativeName, KindSource.TYPE_COLUMN);
+    }
     Entry e =
         entry(
             part,
             id,
-            kind,
-            nativeName,
-            cell(get, cols.serial),
-            cell(get, cols.aliases),
+            label,
             n,
             start,
             end,
             m,
+            cell(get, cols.serial),
+            cell(get, cols.aliases),
             table);
     hits.add(
         new Hit(
@@ -283,8 +272,8 @@ final class Extractor {
     }
     int n = 0;
     for (Diagram.Node node : g.nodes.values()) {
-      String[] key = Names.split(node.text, "节点");
-      Entry e = entry(Part.NODE, node.id, key[0], key[1], "", "", ++n, 0, 0, labels.get(node.id));
+      Entry e =
+          entry(Part.NODE, node.id, Names.split(node.text, "节点"), ++n, 0, 0, labels.get(node.id));
       List<Ref> links = adjacent.getOrDefault(node.id, Collections.emptyList());
       hits.add(new Hit(e, () -> new Extract(e, node.text, Collections.emptyList(), links)));
     }
@@ -293,11 +282,11 @@ final class Extractor {
       String from = g.nodes.get(edge.from).text,
           to = g.nodes.get(edge.to).text,
           join = edge.directed ? " → " : " — ";
-      String[] key =
+      Label label =
           edge.text.trim().isEmpty()
-              ? new String[] {"连线", preview(from) + join + preview(to)}
+              ? new Label("连线", preview(from) + join + preview(to), KindSource.STRUCTURE)
               : Names.split(edge.text, "连线");
-      Entry e = entry(Part.EDGE, edge.id, key[0], key[1], "", "", ++n, 0, 0, labels.get(edge.id));
+      Entry e = entry(Part.EDGE, edge.id, label, ++n, 0, 0, labels.get(edge.id));
       List<Ref> endpoints = Arrays.asList(ref(Part.NODE, edge.from), ref(Part.NODE, edge.to));
       hits.add(
           new Hit(

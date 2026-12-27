@@ -15,6 +15,17 @@ public final class Entry {
     EDGE
   }
 
+  /** Provenance of kind in this snapshot. Derived on unlock, never persisted in the vault. */
+  public enum KindSource {
+    STRUCTURE,
+    DOCUMENT_TITLE,
+    NAME_HEADER,
+    TYPE_COLUMN,
+    PREFIX,
+    INDEX_COLUMN,
+    MARK
+  }
+
   public static final class Ref {
     public final UUID scope, document, target;
     public final Part part;
@@ -91,6 +102,7 @@ public final class Entry {
 
   public final Ref ref;
   public final String source, kind, name, serial;
+  public final KindSource kindSource;
   public final List<String> aliases;
 
   /** One-based display position. Text ranges use UTF-16, end exclusive. */
@@ -108,7 +120,7 @@ public final class Entry {
       int position,
       int start,
       int end,
-      boolean manual,
+      KindSource kindSource,
       int table) {
     this.table = table;
     this.ref = ref;
@@ -120,7 +132,8 @@ public final class Entry {
     number = position;
     this.start = start;
     this.end = end;
-    this.manual = manual;
+    this.kindSource = Objects.requireNonNull(kindSource);
+    this.manual = kindSource == KindSource.MARK || kindSource == KindSource.INDEX_COLUMN;
   }
 
   public String position() {

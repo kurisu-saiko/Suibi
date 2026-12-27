@@ -61,6 +61,8 @@ public final class IndexTest {
       check(index.lookup(b, "角色", "林夕").isEmpty());
       check(index.lookup(a, "角色", "林").isEmpty());
       Entry e = index.lookup(a, "角色", "夜莺").get(0);
+      check(e.kindSource == KindSource.DOCUMENT_TITLE && !e.manual);
+      check(index.row(a, doc, 89).kindSource == KindSource.TYPE_COLUMN);
       check(e.ref.part == Part.ROW && e.number == 17 && e.serial.equals("0017"));
       check(e.ref.target.equals(t.rows.get(16).id));
       check(index.lookup(a, "角色", " ＲＡＹ ").get(0) == e);
@@ -136,12 +138,14 @@ public final class IndexTest {
               + "|铜铃|道具|\n";
       book.save(a, note, "细纲", body);
       Entry main = index.lookup(a, "主线", "归途").get(0);
+      check(main.kindSource == KindSource.PREFIX && !main.manual);
       String passage = index.read(a, main.ref).text;
       check(passage.contains("石板刻字") && !passage.contains("冬至"));
       String clue = index.read(a, index.lookup(a, "伏笔", "旧桥").get(0).ref).text;
       check(clue.contains("石板刻字") && !clue.contains("过河") && !clue.contains("冬至"));
       check(index.lookup(a, "时间点", "初雪").size() == 1);
       Entry row = index.lookup(a, "角色", "秋白").get(0);
+      check(row.kindSource == KindSource.NAME_HEADER && !row.manual);
       check(row.serial.equals("007") && row.ref.part == Part.MARKDOWN_ROW);
       check(index.lookup(a, null, "白").get(0) == row && index.lookup(a, "角色", "007").get(0) == row);
       check(index.markdownRow(a, note, 1, 1) == row && index.row(a, note, 1) == null);
@@ -157,6 +161,42 @@ public final class IndexTest {
       book.save(a, note, "改名", body.replace("秋白", "白露"));
       check(index.read(a, row.ref) == null && parses[0] == 3);
       check(index.lookup(a, "角色", "白露").size() == 1);
+    }
+  }
+
+  private static void writing() throws Exception {
+    try (Book book = new Book(new InMemory());
+        ContentIndex index = new ContentIndex(book)) {
+      book.section(a, "社区走访");
+      book.save(a, note, "周记", "下周再访，记得带上旧照片。");
+      List<Entry> plain = index.entries(a, note);
+      check(plain.size() == 1 && plain.get(0).ref.part == Part.DOCUMENT);
+      check(plain.get(0).kindSource == KindSource.STRUCTURE);
+      UUID doc = id();
+      String text =
+          "## 【线索】旧照片\n\n|编号|姓名|类型|负责|\n|---|---|---|---|\n"
+              + "|0017|林夕||采访|\n|0081|林夕|角色|摄影|\n\n## 后记\n\n|名称|用途|\n|---|---|\n|相册|展示|\n";
+      book.save(a, doc, "采访通讯录", text);
+      Entry first = index.serial(a, doc, "0017").get(0);
+      Entry second = index.serial(a, doc, "0081").get(0);
+      check(index.lookup(a, "角色", "林夕").size() == 2);
+      check(first.kindSource == KindSource.NAME_HEADER && !first.manual);
+      check(second.kindSource == KindSource.TYPE_COLUMN && !second.manual);
+      check(!first.ref.equals(second.ref) && index.serial(a, doc, "17").isEmpty());
+      check(index.read(a, second.ref).fields.get(3).value.equals("摄影"));
+      check(index.lookup(a, "线索", "旧照片").get(0).kindSource == KindSource.PREFIX);
+      check(index.lookup(a, "小节", "后记").get(0).kindSource == KindSource.STRUCTURE);
+      check(index.markdownRow(a, doc, 2, 1).kindSource == KindSource.STRUCTURE);
+      book.save(a, doc, "活动地点", text);
+      check(index.describe(a, first.ref).kindSource == KindSource.DOCUMENT_TITLE);
+      check(index.describe(a, first.ref).kind.equals("地点"));
+      check(index.describe(a, second.ref).kindSource == KindSource.TYPE_COLUMN);
+      check(index.describe(a, second.ref).kind.equals("角色"));
+      book.save(a, doc, "采访通讯录", text.replace("摄影", "校对"));
+      check(index.describe(a, first.ref).kindSource == KindSource.NAME_HEADER);
+      check(index.describe(a, second.ref) == null);
+      check(
+          index.read(a, index.serial(a, doc, "0081").get(0).ref).fields.get(3).value.equals("校对"));
     }
   }
 
@@ -213,6 +253,8 @@ public final class IndexTest {
         book.put(
             Record.diagram(a, map, "线索图", diagram, 1, false).withMarks(Arrays.asList(node, link)));
         check(index.read(a, ref).text.equals("藏在墙后的信"));
+        check(
+            index.describe(a, ref).kindSource == KindSource.MARK && index.describe(a, ref).manual);
         check(index.lookup(a, "伏笔", "黄昏暗号").size() == 1);
         check(index.row(a, tab, 1) == null && index.row(a, tab, 2).kind.equals("道具"));
         check(index.lookup(a, "道具", "怀表").get(0).number == 2);
@@ -227,10 +269,16 @@ public final class IndexTest {
           ContentIndex index = new ContentIndex(book)) {
         check(!book.readOnly() && index.read(a, ref).text.equals("藏在墙后的信"));
         check(index.row(a, tab, 3).ref.target.equals(t.rows.get(2).id));
+        check(
+            index.row(a, tab, 2).kindSource == KindSource.INDEX_COLUMN
+                && index.row(a, tab, 2).manual);
+        check(index.row(a, tab, 3).kindSource == KindSource.MARK && index.row(a, tab, 3).manual);
         check(index.lookup(a, "道具", "怀表").size() == 1 && index.lookup(a, "线索", "花瓣").size() == 1);
         Entry tower = index.lookup(a, "地点", "观星楼").get(0);
         Entry time = index.lookup(a, "时间点", "子时").get(0);
         Entry route = index.lookup(a, "主线", "相识").get(0);
+        check(tower.kindSource == KindSource.MARK && route.kindSource == KindSource.MARK);
+        check(time.kindSource == KindSource.PREFIX && !time.manual);
         check(index.read(a, tower.ref).related.equals(Collections.singletonList(route.ref)));
         Extract result = index.read(a, route.ref);
         check(result.related.equals(Arrays.asList(tower.ref, time.ref)));
@@ -258,6 +306,7 @@ public final class IndexTest {
   public static void main(String[] args) throws Exception {
     large();
     markdown();
+    writing();
     persisted();
     System.out.println("IndexTest OK (" + assertions + " assertions)");
   }

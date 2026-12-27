@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import ink.suibi.MainActivity;
 import ink.suibi.storage.FolderStorage;
+import ink.suibi.storage.MarkdownImport;
 import ink.suibi.vault.Storage;
 import java.io.IOException;
 import java.nio.file.*;
@@ -43,7 +44,9 @@ public class AppTest {
 
     void markdown(Uri uri) {
       onActivityResult(
-          ink.suibi.storage.MarkdownImport.REQUEST, Activity.RESULT_OK, new Intent().setData(uri));
+          MarkdownImport.REQUEST,
+          uri == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK,
+          uri == null ? null : new Intent().setData(uri));
     }
 
     void photo(Uri uri) {
@@ -407,11 +410,12 @@ public class AppTest {
     assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false));
     assertEquals("image/*", intent.getType());
     Uri local = Uri.parse("content://com.android.providers.media.documents/document/image%3A125");
-    java.awt.image.BufferedImage pixels =
-        new java.awt.image.BufferedImage(64, 32, java.awt.image.BufferedImage.TYPE_INT_RGB);
-    for (int i = 0; i < 64; i++) pixels.setRGB(i, i % 32, 0xffbce3ff);
+    android.graphics.Bitmap pixels =
+        android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.RGB_565);
+    for (int i = 0; i < 64; i++) pixels.setPixel(i, i % 32, 0xffbce3ff);
     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-    javax.imageio.ImageIO.write(pixels, "jpg", out);
+    assertTrue(pixels.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out));
+    pixels.recycle();
     byte[] jpg = out.toByteArray();
     shadowOf(a.getContentResolver())
         .registerInputStreamSupplier(local, () -> new java.io.ByteArrayInputStream(jpg));
@@ -1142,7 +1146,7 @@ public class AppTest {
     waitFor("共 13 字");
     tapVisible("分区索引");
     waitFor("2 章  ·  13 字  ·  0 张图谱");
-    tapVisible("来源");
+    assertTrue(get("来源").isSelected());
     tapVisible("展开小节，雾中");
     waitFor("跳转到，次节");
     waitFor("4 字");
@@ -1174,6 +1178,111 @@ public class AppTest {
   }
 
   @Test
+  public void plainWritingHasASourceWithoutMarksOrSections() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "周记");
+    type("写下此刻的想法…", "下周再访，记得带上旧照片。");
+    click("完成");
+    // The title is already visible in the editor while the first write is still pending.
+    waitFor("1 篇随笔   ·   最近修改在前");
+    byte[] saved = Files.readAllBytes(file);
+    tapVisible("分区索引");
+    assertTrue(get("来源").isSelected());
+    assertTrue(get("来源").getLeft() < get("条目").getLeft());
+    tapVisible("周记");
+    waitFor("下周再访，记得带上旧照片。");
+    click("返回");
+    tapVisible("条目");
+    waitFor("还没有条目");
+    assertNull(get("周记"));
+    tapVisible("查看来源");
+    tapVisible("周记");
+    click("返回");
+    assertTrue(get("来源").isSelected());
+    assertArrayEquals(saved, Files.readAllBytes(file));
+  }
+
+  @Test
+  public void inferredContactUsesNeutralLabelAndExplicitHeadingKeepsItsKind() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "采访通讯录");
+    String raw =
+        "## 【线索】旧照片\n\n待核对。\n\n|编号|姓名|负责|\n|---|---|---|\n" + "|0017|林夕|采访|\n|0081|林夕|摄影|\n";
+    type("写下此刻的想法…", raw);
+    click("完成");
+    waitFor("采访通讯录");
+    tapVisible("分区索引");
+    tapVisible("条目");
+    waitFor("表格行");
+    waitFor("线索");
+    assertNull(get("角色"));
+    assertNull(get("筛选角色"));
+    tapVisible("旧照片");
+    waitFor("类型来自小节标题");
+    tapVisible("返回条目");
+    tapVisible("推断类型");
+    tapVisible("筛选角色");
+    assertNull(get("旧照片"));
+    String location = "采访通讯录  ·  表 1 · 第 2 行  ·  编号 0081";
+    tapVisible(location);
+    waitFor("根据表头推断为「角色」");
+    waitFor("摄影");
+    assertNull(get("采访"));
+    tapVisible("定位原文");
+    waitFor(ink.suibi.text.Reading.parse(raw).text);
+    click("返回");
+    waitFor(location);
+    assertTrue(get("条目").isSelected());
+    assertTrue(get("筛选角色").isSelected());
+    tapVisible("收起推断类型");
+    waitFor("旧照片");
+    assertNull(get("筛选角色"));
+  }
+
+  @Test
+  public void markTypeStartsFoldedAndCanBeSavedWithoutOpening() throws Exception {
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "读书笔记");
+    type("写下此刻的想法…", "记下这一句");
+    body().setSelection(0, 5);
+    tapVisible("标记索引");
+    android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    assertNull(find(d.getWindow().getDecorView(), "角色"));
+    assertNotNull(modal("展开类型，其他"));
+    ((EditText) modal("索引名称")).setText("摘录");
+    formButton("保存索引");
+    click("完成");
+    click("分区索引");
+    tapVisible("条目");
+    tapVisible("摘录");
+    waitFor("其他");
+    waitFor("已手动标记");
+    tapVisible("定位原文");
+    tapVisible("标记索引");
+    formButton("展开类型，其他");
+    assertTrue(modal("其他").isSelected());
+    formButton("伏笔");
+    assertNotNull(modal("展开类型，伏笔"));
+    formButton("保存索引");
+    click("完成");
+    waitFor("筛选伏笔");
+    assertNull(get("筛选其他"));
+    tapVisible("摘录");
+    tapVisible("定位原文");
+    tapVisible("标记索引");
+    assertNotNull(modal("展开类型，伏笔"));
+    formButton("移除标记");
+    click("完成");
+    waitFor("还没有条目");
+    click("查看来源");
+    click("读书笔记");
+    waitFor("记下这一句");
+  }
+
+  @Test
   public void localMarkdownImportAndCancelOnLock() throws Exception {
     createEmptySection();
     tapVisible("分区索引");
@@ -1181,12 +1290,17 @@ public class AppTest {
     Intent intent = shadowOf(a).getNextStartedActivity();
     assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.getAction());
     assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false));
+    assertTrue((intent.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) == 0);
+    assertEquals(
+        "primary:Download",
+        android.provider.DocumentsContract.getDocumentId(
+            intent.getParcelableExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI)));
     assertFalse(
         ink.suibi.storage.MarkdownImport.local(Uri.parse("content://cloud/document/data.md")));
     Uri doc =
         Uri.parse(
             "content://com.android.externalstorage.documents/document/primary%3ADocuments%2Ffoo.md");
-    assertTrue(ink.suibi.storage.MarkdownImport.local(doc));
+    assertTrue(MarkdownImport.local(doc));
     org.robolectric.fakes.RoboCursor c = new org.robolectric.fakes.RoboCursor();
     c.setColumnNames(
         java.util.Collections.singletonList(android.provider.OpenableColumns.DISPLAY_NAME));
@@ -1220,6 +1334,135 @@ public class AppTest {
     assertFalse(
         new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8)
             .contains("沿岸"));
+  }
+
+  @Test
+  public void localFileSourcesAndDeniedImportsPreserveExistingChapters() throws Exception {
+    assertTrue(
+        MarkdownImport.local(
+            Uri.parse("content://com.android.providers.downloads.documents/document/msf%3A14")));
+    assertTrue(
+        MarkdownImport.local(
+            Uri.parse("content://com.android.providers.media.documents/document/document%3A14")));
+    assertTrue(MarkdownImport.local(Uri.parse("content://media/external/file/14")));
+    for (String path :
+        new String[] {
+          "file:///sdcard/Download/x.md",
+          "https://media/external/file/14",
+          "content://com.android.externalstorage.documents/document/removable%3Afile.md",
+          "content://com.android.providers.downloads.documents/root/downloads",
+          "content://media/picker/0/cloud",
+          "content://media/external/file",
+          "content://media/external/file/name.md",
+          "content://media.fake/external/file/14"
+        }) assertFalse(path, MarkdownImport.local(Uri.parse(path)));
+    createEmptySection();
+    click("写随笔");
+    type("标题（可选）", "周记");
+    type("写下此刻的想法…", "已保存的原文");
+    click("完成");
+    waitFor("1 篇随笔   ·   最近修改在前");
+    byte[] initial = Files.readAllBytes(file);
+    click("分区索引");
+    click("导入 Markdown");
+    a.markdown(null);
+    a.markdown(Uri.parse("content://cloud/document/test.md"));
+    idle();
+    assertArrayEquals(initial, Files.readAllBytes(file));
+    click("导入 Markdown");
+    a.markdown(Uri.parse("content://cloud/document/test.md"));
+    awaitMessage("无法确认文件来自本机");
+    Uri selected = Uri.parse("content://media/external_primary/downloads/128");
+    org.robolectric.fakes.RoboCursor c = new org.robolectric.fakes.RoboCursor();
+    c.setColumnNames(
+        java.util.Collections.singletonList(android.provider.OpenableColumns.DISPLAY_NAME));
+    c.setResults(new Object[][] {{"周记.md"}});
+    shadowOf(a.getContentResolver()).setCursor(selected, c);
+    shadowOf(a.getContentResolver())
+        .registerInputStreamSupplier(
+            selected,
+            () -> {
+              throw new SecurityException("provider information");
+            });
+    click("导入 Markdown");
+    a.markdown(selected);
+    awaitMessage("未获得读取权限");
+    shadowOf(a.getContentResolver())
+        .registerInputStreamSupplier(
+            selected,
+            () ->
+                new java.io.InputStream() {
+                  public int read() throws IOException {
+                    throw new IOException("provider details must not appear in the message");
+                  }
+                });
+    click("导入 Markdown");
+    a.markdown(selected);
+    awaitMessage("文件读取失败");
+    assertFalse(
+        String.valueOf(org.robolectric.shadows.ShadowToast.getTextOfLatestToast()).contains("provider"));
+    shadowOf(a.getContentResolver())
+        .registerInputStreamSupplier(
+            selected, () -> new java.io.ByteArrayInputStream(new byte[] {(byte) 0xff}));
+    click("导入 Markdown");
+    a.markdown(selected);
+    awaitMessage("UTF-8");
+    assertArrayEquals(initial, Files.readAllBytes(file));
+    String raw = "## 【线索】旧照片";
+    shadowOf(a.getContentResolver())
+        .registerInputStreamSupplier(
+            selected,
+            () ->
+                new java.io.ByteArrayInputStream(
+                    raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    click("导入 Markdown");
+    a.markdown(selected);
+    waitFor("【线索】旧照片");
+    click("返回");
+    waitFor("展开小节，周记");
+    tapVisible("条目");
+    waitFor("旧照片");
+    tapVisible("来源");
+    tapVisible("周记");
+    waitFor("已保存的原文");
+  }
+
+  private void awaitMessage(String part) throws Exception {
+    for (int i = 0; i < 150; i++) {
+      idle();
+      if (String.valueOf(org.robolectric.shadows.ShadowToast.getTextOfLatestToast()).contains(part))
+        return;
+      Thread.sleep(20);
+    }
+    fail(
+        "Expected " + part + ", saw " + org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+  }
+
+  @Test
+  public void sessionResolvesOnlyLiveTargetsAndImportsNewDocuments() throws Exception {
+    java.util.UUID section = java.util.UUID.randomUUID(), doc = java.util.UUID.randomUUID();
+    try (ink.suibi.library.LibrarySession session =
+        new ink.suibi.library.LibrarySession(
+            a.storage, TEST.toCharArray(), true, file.toString())) {
+      session.book.section(section, "工作");
+      ink.suibi.domain.Record chapter =
+          new ink.suibi.domain.Record(section, doc, "名单", "|姓名|\n|---|\n|小吴|", 1, false);
+      session.addChapter(chapter);
+      ink.suibi.index.Entry.Ref ref = session.index().markdownRow(section, doc, 1, 1).ref;
+      assertSame(session.book.get(section, doc), session.resolve(section, ref).document);
+      assertNull(session.resolve(java.util.UUID.randomUUID(), ref));
+      byte[] saved = Files.readAllBytes(file);
+      assertThrows(IllegalArgumentException.class, () -> session.addChapter(chapter));
+      assertArrayEquals(saved, Files.readAllBytes(file));
+      session.commit(new ink.suibi.domain.Record(section, doc, "名单", "已修改", 2, false), false);
+      assertNull(session.resolve(section, ref));
+      session.commit(chapter, false);
+      assertNotNull(session.resolve(section, ref));
+      session.commit(chapter, true);
+      assertNull(session.resolve(section, ref));
+      session.book.trash(section, doc, false);
+      assertNotNull(session.resolve(section, ref));
+    }
   }
 
   @Test
@@ -1280,7 +1523,7 @@ public class AppTest {
     click("返回");
     click("分区索引");
     waitFor("0 章  ·  0 字  ·  1 张图谱");
-    click("来源");
+    assertTrue(get("来源").isSelected());
     click("人物图");
     waitFor("图谱画布");
     click("返回");
@@ -1319,7 +1562,7 @@ public class AppTest {
     unlockExisting();
     click("周末记事，1 篇随笔");
     click("分区索引");
-    click("来源");
+    assertTrue(get("来源").isSelected());
     click("展开小节，夏至");
     click("跳转到，终章");
     waitFor(ink.suibi.text.Reading.parse(raw + "残月").text);
@@ -1357,6 +1600,7 @@ public class AppTest {
     type("写下此刻的想法…", "甲铜铃又响了乙");
     body().setSelection(1, 6);
     tapVisible("标记索引");
+    formButton("展开类型，其他");
     formButton("伏笔");
     ((EditText) modal("索引名称")).setText("旧钟楼");
     ((EditText) modal("别名，用逗号分隔")).setText("钟声，夜半");
@@ -1369,6 +1613,7 @@ public class AppTest {
     unlockExisting();
     click("周末记事，1 篇随笔");
     click("分区索引");
+    tapVisible("条目");
     tapVisible("筛选伏笔");
     tapVisible("旧钟楼");
     waitFor("别名  钟声、夜半");
@@ -1379,8 +1624,10 @@ public class AppTest {
     assertEquals(8, body().getSelectionEnd());
     body().getText().delete(3, 8);
     click("完成");
-    waitFor("从一行或一句开始");
+    waitFor("还没有条目");
     assertNull(get("旧钟楼"));
+    tapVisible("查看来源");
+    waitFor("初遇");
   }
 
   @Test
@@ -1401,10 +1648,12 @@ public class AppTest {
     enterCell("守桥人");
     tapTable(-1, 1, 3, 3);
     tapVisible("索引列");
+    formButton("展开类型，其他");
     formButton("角色");
     formButton("保存索引");
     tapTable(0, -1, 3, 3);
     tapVisible("标记索引");
+    formButton("展开类型，其他");
     formButton("角色");
     ((EditText) modal("别名，用逗号分隔")).setText("小林");
     formButton("保存索引");
@@ -1416,6 +1665,7 @@ public class AppTest {
     waitFor("共 1 张图");
     click("返回");
     click("分区索引");
+    tapVisible("条目");
     tapVisible("筛选角色");
     tapVisible("林夕");
     waitFor("档案  ·  第 2 行");
@@ -1437,6 +1687,7 @@ public class AppTest {
     createGraph("城门", "思维导图");
     graphGesture(.5f, .5f, .5f, .5f);
     click("标记索引");
+    formButton("展开类型，其他");
     formButton("地点");
     ((EditText) modal("索引名称")).setText("北门");
     formButton("保存索引");
@@ -1444,11 +1695,13 @@ public class AppTest {
     waitFor("共 1 张图");
     click("返回");
     click("分区索引");
+    tapVisible("条目");
     click("北门");
     waitFor("城门");
     click("定位原文");
     waitFor("加分支");
     tapVisible("标记索引");
+    assertNotNull(modal("展开类型，地点"));
     assertEquals("北门", ((EditText) modal("索引名称")).getText().toString());
     android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
     a.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
